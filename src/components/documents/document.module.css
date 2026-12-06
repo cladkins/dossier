@@ -34,6 +34,9 @@
   text-align: start;
   overflow-wrap: break-word;
   print-color-adjust: exact;
+  /* A printed "fi" or "fl" ligature is one glyph, which job portals' parsers
+     read as "ﬁ" (U+FB01), so "workflow" stops matching a search for it. */
+  font-variant-ligatures: no-common-ligatures;
 }
 
 .page:lang(ja) {
@@ -148,6 +151,15 @@
   min-width: 0;
 }
 
+/* Skill groups (#280): a line each, the group's name first. */
+.skillLine + .skillLine {
+  margin-top: calc(var(--u) * 3);
+}
+
+.skillLabel {
+  font-weight: 600;
+}
+
 .section {
   display: flex;
   flex-direction: column;
@@ -173,6 +185,8 @@
 
 .summary {
   text-wrap: pretty;
+  /* Its paragraphs, as typed in Profile → Summary (#277). */
+  white-space: pre-line;
 }
 
 /* ─── Entries (roles, education) ───────────────────────────────────────── */
@@ -201,6 +215,15 @@
   font-size: 0.9em;
   color: var(--doc-muted);
   white-space: nowrap;
+}
+
+/* A line about the company or the role, under its title (#257). */
+.descriptor {
+  margin-top: calc(var(--u) * 2);
+  font-size: 0.9em;
+  font-style: italic;
+  color: var(--doc-muted);
+  break-before: avoid;
 }
 
 .bullets {
@@ -239,6 +262,13 @@
 
 .publication + .publication {
   margin-top: calc(var(--u) * 5);
+}
+
+/* A linked email or web address in the contact details reads like the others (#369). */
+.contactLink,
+.contactLink:hover {
+  color: inherit;
+  text-decoration: none;
 }
 
 .link,

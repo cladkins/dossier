@@ -22,7 +22,7 @@ const CONNECTOR_PATHS = /^\/(?:api\/(?:mcp|oauth)(?:\/|$)|\.well-known\/oauth-(?
  * still check the session themselves, so a matcher mistake can't expose data.
  */
 export async function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
   if (pathname === "/login") return pass(request, null);
   // The Claude connector (#221) brings its own credentials, an OAuth token
   // that names the person it's for; its routes check it and run as them
@@ -46,9 +46,10 @@ export async function proxy(request: NextRequest) {
   if (request.headers.has("next-action")) return pass(request, null);
 
   // The PDF renderer's headless Chromium opens print pages with a token
-  // instead of a cookie; the page checks it again.
+  // instead of a cookie; the page checks it again. The token is for the page
+  // with its query: Fit to one page's steps are /print/base?fit=1 and so on.
   if (pathname.startsWith("/print/")) {
-    const tenant = await printTokenTenant(request.headers.get(PRINT_TOKEN_HEADER), pathname);
+    const tenant = await printTokenTenant(request.headers.get(PRINT_TOKEN_HEADER), `${pathname}${search}`);
     if (tenant) return pass(request, { tenant });
   }
   if (pathname.startsWith("/api/")) {

@@ -10,8 +10,9 @@
 
 <p align="center">
   <a href="https://github.com/AienTech/dossier/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AienTech/dossier?label=release"></a>
-  <a href="https://github.com/AienTech/dossier/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/AienTech/dossier/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/AienTech/dossier/actions/workflows/image.yml"><img alt="CI" src="https://github.com/AienTech/dossier/actions/workflows/image.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
+  <a href="https://discord.gg/4pfxADVSf9"><img alt="Chat on Discord" src="https://img.shields.io/badge/chat-Discord-5865F2?logo=discord&logoColor=white"></a>
   <a href="https://github.com/AienTech/dossier/pkgs/container/dossier"><img alt="Docker image: ghcr.io/aientech/dossier" src="https://img.shields.io/badge/image-ghcr.io%2Faientech%2Fdossier-2496ED?logo=docker&logoColor=white"></a>
   <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs">
   <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white">
@@ -23,6 +24,8 @@ It's for you and your family on a small server: each person signs in through Aut
 
 **This fork** (`cladkins/dossier`) adds sign-in through Authentik with a profile per person, and runs its own image, `ghcr.io/cladkins/dossier`. Set it up with [Self-hosting](#self-hosting) below. Upstream's [wiki](https://github.com/AienTech/dossier/wiki) still applies to everything after sign-in (AI providers, job sources, Gmail, backups); its installation pages, password and `hash-password` don't apply here.
 
+Upstream's desktop app isn't part of this fork: it signs in with a password, and this fork signs in only through Authentik.
+
 ## Demo
 
 ![Dossier in use: the dashboard, dragging a card on the board, a new application from a pasted posting, refining the tailored resume in the chat, the cover letter, and switching resume themes](.github/images/demo.gif)
@@ -31,16 +34,16 @@ It's for you and your family on a small server: each person signs in through Aut
 
 ## Features
 
-- **Profile:** basics, skills and languages, experience, projects, education, publications and references, in the order you choose, with a strength meter that counts only what a profile needs. Projects (side, open-source, course or thesis work) show what you can do where your job titles don't yet. Publications are cited in your own style, with bold and italics, and go on resumes word for word. Start it from an existing resume (PDF, Word or Markdown) if you like.
+- **Profile:** basics, skills and languages, experience and volunteering, projects, education, certifications, publications and references, in the order you choose, with a strength meter that counts only what a profile needs. Projects (side, open-source, course or thesis work) show what you can do where your job titles don't yet. Certifications keep who issued them, their dates, credential ID and a link to verify them. Publications are cited in your own style, with bold and italics, and go on resumes word for word. Start it from an existing resume (PDF, Word or Markdown) if you like.
 - **Base resume:** twelve themes and a theme builder, previewed live and printed to PDF on the server. Duplicate themes, or share them as files.
-- **Find jobs:** search postings near your city, or anywhere you choose, through JSearch (LinkedIn, Indeed and more) or Adzuna. Save the good ones, dismiss the rest, score any of them against your profile, and start an application from a posting with one click.
+- **Positions:** search postings near your city, or anywhere you choose, on every portal you switch on at once: JSearch (LinkedIn, Indeed and more), Adzuna, FreeHire (company career pages) and the Bundesagentur für Arbeit. Every posting lands once, even when several portals list it; save the good ones, dismiss the rest, score any of them against your profile, and start an application from a posting with one click. What you leave untouched moves to an Archive.
 - **Startups:** startups that are hiring, from YC startups' job posts and Hacker News' monthly “Who is hiring?” thread, kept to the ones that hire where you live or remotely from your country and ranked against your profile, with the address each one publishes for applications. Dossier reads their sites politely and follows their robots.txt. Start an application to one with a click; you decide whom to write to.
-- **Job agent (optional):** once a day it runs one search for you, skips what you've seen, scores the new postings against your profile and keeps the best on the Agent screen, with its reasons. It can prepare tailored drafts too, which wait for your review. It never sends or applies.
+- **Job agent (optional):** save up to three named searches and run the enabled ones once a day, in order. It skips what you've seen, scores the new postings against your profile and keeps the best on the Agent screen, with its reasons and the searches that found them. The searches share one schedule, score/draft limits and a budget of three first-page source requests per rolling 24 hours (failed attempts count; the whole batch waits until it fits). It can prepare tailored drafts too, which wait for your review. It never sends or applies.
 - **New application:** paste a posting; Dossier pulls out the details and requirements, matches them against your profile, and writes a tailored resume and cover letter in the tone you pick.
 - **Never invents experience:** drafts only use facts from your profile. What the posting asks for and your profile doesn't have is shown as a gap, not made up.
 - **Refine:** ask for changes in a chat, edit or regenerate any part (every part of the cover letter too: sender, date, recipient, greeting and sign-off, written in the letter's language), undo AI changes or go back to any earlier version, keep private notes.
 - **Send:** an email to go with each application, to whoever the posting says to send it to, ready to copy or open in your mail app, with the resume and cover letter PDFs to attach. Edit, rewrite or refine it like the documents.
-- **Claude connector (optional):** use Dossier from Claude, on claude.ai, in the Desktop and mobile apps or in Claude's command-line app, on your own Claude plan. Claude can search for jobs, score them against your profile, read your profile and applications, and save the resume and cover letter it writes as a Draft, checked like Dossier's own. It never sends or deletes anything. Without an AI model of Dossier's own, **Write it with Claude** hands a posting to a new Claude chat. Turn it on in Settings → Claude connector (see [Connecting Claude](https://github.com/AienTech/dossier/wiki/Connecting-Claude)).
+- **MCP connector (optional):** use Dossier from Claude, on claude.ai, in the Desktop and mobile apps or in Claude's command-line app, on your own Claude plan, or from another MCP app such as n8n. Claude can search for jobs, score them against your profile, read your profile and applications, and save the resume and cover letter it writes as a Draft, checked like Dossier's own. It never sends or deletes anything. Without an AI model of Dossier's own, **Write it with Claude** hands a posting to a new Claude chat. Turn it on in Settings → MCP connector (see [Connecting Claude](https://github.com/AienTech/dossier/wiki/Connecting-Claude)).
 - **Gmail and Calendar (optional):** connect your Google account to send an application from your own address with its PDFs attached, see employers' replies next to each application, have the AI read what they ask and draft your answer from your profile, offer interview times you're free, and see your month and the week ahead on the dashboard, with interviews kept in step with Google Calendar both ways. Nothing is sent without your confirmation. Set it up by entering your Google OAuth client in Settings → Google, or with `DOSSIER_GOOGLE_CLIENT_ID` and `DOSSIER_GOOGLE_CLIENT_SECRET` (see [Connecting Gmail and Calendar](https://github.com/AienTech/dossier/wiki/Connecting-Gmail-and-Calendar)).
 - **Track:** a board and a table of every application, and a dashboard with your funnel (last 30 days, 90 days or all time), a week-by-week chart, what's worth a look next, upcoming interviews included, and a calendar.
 - **Your data:** export and import everything as one file, nightly backups, and Delete everything.
@@ -205,7 +208,7 @@ Dossier is configured with environment variables; everything else is set in the 
 | `DOSSIER_PORT` | `38470` | The port on the server (`127.0.0.1`) that Dossier listens on, for the reverse proxy. |
 | `COMPOSE_PROFILES` | none | `ai` runs Ollama as well (see [Local model with Ollama](https://github.com/AienTech/dossier/wiki/Choosing-an-AI-provider)). |
 
-Running the image without the Compose file? Set `DATABASE_URL` (`postgresql://user:password@host:5432/database`) instead of `POSTGRES_PASSWORD`, and mount a volume at `/data`, where nightly backups and zipped PDFs go.
+Running the image without the Compose file? Set `DATABASE_URL` (`postgresql://user:password@host:5432/database`) instead of `POSTGRES_PASSWORD`, and mount a volume at `/data`, where nightly backups and zipped PDFs go. Keep PostgreSQL: upstream's SQLite option (`DATABASE_URL=file:…`) holds only the owner's data, and everyone else's sign-in fails with it. The image is built for amd64 and arm64.
 
 ## Signing in with Authentik
 
@@ -223,7 +226,7 @@ Shared between everyone: the server's environment variables (`DOSSIER_AI_*`, job
 
 ### The Claude connector behind Authentik
 
-The Claude connector (**Settings → Claude connector**, see upstream's [Connecting Claude](https://github.com/AienTech/dossier/wiki/Connecting-Claude)) works per person: each person turns it on in their own Settings and connects their own Claude, which only reads their data.
+The Claude connector (**Settings → MCP connector**, see upstream's [Connecting Claude](https://github.com/AienTech/dossier/wiki/Connecting-Claude)) works per person: each person turns it on in their own Settings and connects their own Claude, which only reads their data.
 
 Claude's servers call Dossier directly, without signing in to Authentik; they carry Dossier's own tokens instead. So Authentik has to let those addresses through. In Authentik, edit the Dossier **Proxy Provider** → **Advanced protocol settings** → **Unauthenticated Paths**, and add:
 
@@ -240,9 +243,9 @@ Leave `/oauth/authorize` out: that's the page where you allow Claude in, and it 
 The [wiki](https://github.com/AienTech/dossier/wiki) has what comes after installing:
 
 - [Choosing an AI provider](https://github.com/AienTech/dossier/wiki/Choosing-an-AI-provider): a hosted model, or a local one with Ollama or LM Studio.
-- [Choosing a job source](https://github.com/AienTech/dossier/wiki/Choosing-a-job-source): JSearch or Adzuna (and an unofficial one for Germany), and the job agent.
+- [Choosing a job source](https://github.com/AienTech/dossier/wiki/Choosing-a-job-source): JSearch, Adzuna or FreeHire (and an unofficial one for Germany), and the job agent.
 - [Connecting Gmail and Calendar](https://github.com/AienTech/dossier/wiki/Connecting-Gmail-and-Calendar): your own Google OAuth client, step by step.
-- [Connecting Claude](https://github.com/AienTech/dossier/wiki/Connecting-Claude): the Claude connector, in Claude's apps and on the command line. Behind Authentik, also see [The Claude connector behind Authentik](#the-claude-connector-behind-authentik).
+- [Connecting Claude](https://github.com/AienTech/dossier/wiki/Connecting-Claude): the MCP connector, in Claude's apps and on the command line. Behind Authentik, also see [The Claude connector behind Authentik](#the-claude-connector-behind-authentik).
 - [Backups and restore](https://github.com/AienTech/dossier/wiki/Backups-and-restore): exports, nightly backups and database dumps.
 - <a name="upgrading"></a>Upgrading: this fork takes upstream's releases through its own pull requests; then `docker compose pull` and `docker compose up -d` (or Deploy in Komodo). Back up first.
 - [Troubleshooting](https://github.com/AienTech/dossier/wiki/Troubleshooting): what the common errors mean, and what to do about them. With Authentik:
@@ -250,6 +253,10 @@ The [wiki](https://github.com/AienTech/dossier/wiki) has what comes after instal
   - **Your data is missing after signing in:** `DOSSIER_OWNER` doesn't match your Authentik user name, so you got a new, empty profile. Fix it and run `docker compose up -d`.
 - [Privacy](https://github.com/AienTech/dossier/wiki/Privacy): what stays on your server and what leaves it. [PRIVACY.md](PRIVACY.md) has the details.
 - [Environment variables](https://github.com/AienTech/dossier/wiki/Environment-variables): every setting the server reads, except that this fork has no `DOSSIER_PASSWORD` and adds the ones in [Environment variables](#environment-variables) above.
+
+## Community
+
+Join [Dossier on Discord](https://discord.gg/4pfxADVSf9), where people looking for work help each other get hired: job markets country by country, honest resume feedback, interview practice, and help setting Dossier up. Bugs still go to [GitHub issues](https://github.com/AienTech/dossier/issues/new/choose), so they don't get lost.
 
 ## Known limitations
 

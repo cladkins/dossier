@@ -40,15 +40,17 @@ function Harness() {
   const [state, setState] = useState<ProfileData>({
     basics: {} as ProfileData["basics"],
     skills: [
-      { id: "s1", name: "Python" },
-      { id: "s2", name: "SQL" },
+      { id: "s1", name: "Python", group: "" },
+      { id: "s2", name: "SQL", group: "" },
     ],
     languages: [],
     experience: [],
     projects: [churn, thesis],
     education: [],
+    certifications: [],
     publications: [],
     references: [],
+    customSections: [],
     facts: [],
     photo: null,
   });
@@ -101,7 +103,7 @@ describe("ProjectsSection (PRO-13)", () => {
 
   it("attaches skills, and adds a new one to the profile in one step", async () => {
     const user = userEvent.setup();
-    vi.mocked(attachNewProjectSkill).mockResolvedValue({ ok: true, data: { added: true, skill: { id: "s3", name: "pandas" } } });
+    vi.mocked(attachNewProjectSkill).mockResolvedValue({ ok: true, data: { added: true, skill: { id: "s3", name: "pandas", group: "" } } });
     render(<Harness />);
     await user.click(header(/Churn predictor/));
     expect(screen.getByRole("group", { name: "Skills you used here" })).toHaveTextContent("1 of 2 attached");
@@ -127,7 +129,7 @@ describe("ProjectsSection (PRO-13)", () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Removed “Churn predictor”.", expect.anything()));
     const { action } = vi.mocked(toast).mock.calls.at(-1)![1]!;
     await act(async () => action!.onClick());
-    expect(restoreProject).toHaveBeenCalledWith(churn);
+    expect(restoreProject).toHaveBeenCalledWith({ ...churn, profileId: "" });
     expect(latest.projects.map((entry) => entry.id)).toEqual(["p1", "p2"]);
   });
 
@@ -135,6 +137,6 @@ describe("ProjectsSection (PRO-13)", () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(screen.getAllByRole("button", { name: /Move .* down/ })[0]);
-    await waitFor(() => expect(reorderEntries).toHaveBeenCalledWith({ section: "project", ids: ["p2", "p1"] }));
+    await waitFor(() => expect(reorderEntries).toHaveBeenCalledWith({ profileId: "", section: "project", ids: ["p2", "p1"] }));
   });
 });

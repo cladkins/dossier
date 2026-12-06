@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => ({ DOSSIER_SECRET: "s".repeat(40) }));
 vi.mock("@/lib/env", () => ({ env }));
-const settings = vi.hoisted(() => ({ connectorEnabledAt: "2026-10-23T09:00:00.000Z" as string | null }));
+const settings = vi.hoisted(() => ({ connectorEnabledAt: "2026-10-23T09:00:00.000Z" as string | null, connectorRedirects: ["https://n8n.example/rest/oauth2-credential/callback"] }));
 vi.mock("@/lib/settings-data", () => ({ loadSettings: async () => settings }));
 // Two people; both see the same settings here, so only the token tells them apart.
 vi.mock("@/lib/tenants", () => ({ listTenants: async () => ["default", "u0123456789abcdef0123"] }));
@@ -10,6 +10,8 @@ vi.mock("@/lib/tenants", () => ({ listTenants: async () => ["default", "u0123456
 import { runWithTenant } from "@/lib/tenant";
 
 import {
+  addedRedirects,
+  addedRedirectsForAnyone,
   allowedRedirect,
   authorizationServerMetadata,
   challengeOf,
@@ -18,6 +20,7 @@ import {
   issueCode,
   protectedResourceMetadata,
   readClient,
+  redirectProblem,
   refresh,
   registerClient,
   tokenTenant,
@@ -54,6 +57,37 @@ describe("the Claude connector's sign-in (#221)", () => {
     expect(allowedRedirect("http://localhost:33418/other")).toBe(false);
     expect(allowedRedirect("https://localhost/callback")).toBe(false);
     expect(allowedRedirect("not a url")).toBe(false);
+  });
+
+  it("sends another app back to an address added in Settings → MCP connector, exactly (#281)", async () => {
+    const added = await addedRedirects();
+    expect(added).toEqual(["https://n8n.example/rest/oauth2-credential/callback"]);
+    expect(allowedRedirect("https://n8n.example/rest/oauth2-credential/callback", added)).toBe(true);
+    expect(allowedRedirect("https://n8n.example/rest/oauth2-credential/callback/", added)).toBe(false);
+    expect(allowedRedirect("https://n8n.example/rest/oauth2-credential/callback?x=1", added)).toBe(false);
+    expect(allowedRedirect("https://n8n.example/rest/oauth2-credential/callback")).toBe(false);
+  });
+
+  it("takes an https callback address, or http on this computer or a private network (#281)", () => {
+    for (const ok of [
+      "https://n8n.example/rest/oauth2-credential/callback",
+      "http://localhost:5678/rest/oauth2-credential/callback",
+      "http://192.168.1.20:5678/callback",
+      "http://10.0.0.5/callback",
+      "http://172.20.1.1/callback",
+      "http://n8n:5678/callback",
+      "http://n8n.local/callback",
+      "http://n8n.home.arpa/callback",
+    ]) {
+      expect(redirectProblem(ok), ok).toBeNull();
+    }
+    expect(redirectProblem("http://n8n.example/callback")).toBe("Use an https:// address, or http:// only for an app on this computer or your own network.");
+    expect(redirectProblem("http://10.example.com/callback")).toBe("Use an https:// address, or http:// only for an app on this computer or your own network.");
+    expect(redirectProblem("http://172.32.0.1/callback")).toBe("Use an https:// address, or http:// only for an app on this computer or your own network.");
+    expect(redirectProblem("https://n8n.example/callback#done")).toBe("A callback address can't have a # part or a user name in it.");
+    expect(redirectProblem("https://me@n8n.example/callback")).toBe("A callback address can't have a # part or a user name in it.");
+    expect(redirectProblem("javascript:alert(1)")).toBe("That isn't a web address. Copy it from the app, starting with https://.");
+    expect(redirectProblem("n8n.example/callback")).toBe("That isn't a web address. Copy it from the app, starting with https://.");
   });
 
   it("keeps a client's redirects in its id, ignoring a loopback port that changes", async () => {
@@ -108,7 +142,7 @@ describe("the Claude connector's sign-in (#221)", () => {
     const freshTokens = await asSam(() => exchangeCode({ code: fresh.code, clientId: fresh.clientId, redirectUri: CLAUDE, verifier: VERIFIER }));
     settings.connectorEnabledAt = null;
     expect(await asSam(() => verifyAccessToken(freshTokens.access_token))).toBeNull();
-    await expect(signIn()).rejects.toThrow("The Claude connector is off.");
+    await expect(signIn()).rejects.toThrow("The MCP connector is off.");
   });
 
   it("only lets a token read the data of the person who allowed it", async () => {
@@ -133,5 +167,13 @@ describe("the Claude connector's sign-in (#221)", () => {
       resource: "https://dossier.example/api/mcp",
       authorization_servers: ["https://dossier.example"],
     });
+  });
+});
+
+describe("other apps' callbacks before sign-in (#281)", () => {
+  it("are those added by anyone with the connector on, once each", async () => {
+    expect(await addedRedirectsForAnyone()).toEqual(["https://n8n.example/rest/oauth2-credential/callback"]);
+    settings.connectorEnabledAt = null;
+    expect(await addedRedirectsForAnyone()).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { isNewer } from "@/lib/releases";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { createTestClient, resetDatabase } from "@/test/db";
 
@@ -8,7 +9,6 @@ import {
   checkForUpdate,
   checkIfNewDay,
   dailyCheckRuns,
-  isNewer,
   latestRelease,
   updateNotice,
   updateStatus,
@@ -31,7 +31,7 @@ const morning = new Date("2026-10-18T08:00:00Z");
 const evening = new Date("2026-10-18T21:00:00Z");
 const nextDay = new Date("2026-10-19T00:30:00Z");
 /** A new server process: it no longer remembers the day in memory. */
-const restart = () => delete (globalThis as { updateCheckDay?: string }).updateCheckDay;
+const restart = () => (globalThis as { updateCheckDays?: Map<string, string> }).updateCheckDays?.clear();
 
 beforeEach(async () => {
   restart();

@@ -22,6 +22,11 @@ describe("tenant databases", () => {
     expect(url.searchParams.get("sslmode")).toBe("disable");
   });
 
+  it("keeps an SQLite file for the owner alone", () => {
+    expect(tenantDatabaseUrl("default", "file:/data/dossier.db")).toBe("file:/data/dossier.db");
+    expect(() => tenantDatabaseUrl("u0123456789abcdef0123", "file:/data/dossier.db")).toThrow(/need PostgreSQL/);
+  });
+
   it("refuses anything that isn't a tenant id", () => {
     expect(() => tenantDatabaseUrl("x; DROP DATABASE dossier", base)).toThrow();
   });

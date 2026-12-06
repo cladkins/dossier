@@ -5,6 +5,8 @@ import { countryCodeFor, countryName, COUNTRIES } from "./countries";
 import { jobSearchError } from "./errors";
 import {
   defaultSearch,
+  describeSearch,
+  experienceRangeAskedFor,
   EMPTY_QUERY,
   foundPostingSchema,
   latestRole,
@@ -30,6 +32,25 @@ describe("search in the URL", () => {
 
   it("leaves defaults out of the URL", () => {
     expect(searchHref({ ...EMPTY_QUERY, keywords: "nurse" })).toBe("/jobs?q=nurse");
+    // The level (public issue 59): in the address when it's asked for, and read back; "any" is the same as none.
+    expect(searchHref({ ...EMPTY_QUERY, keywords: "nurse", experience: "senior" })).toBe("/jobs?q=nurse&level=senior");
+    expect(searchHref({ ...EMPTY_QUERY, keywords: "nurse", experience: "any" })).toBe("/jobs?q=nurse");
+    expect(queryFromParams({ q: "nurse", level: "senior" })).toMatchObject({ experience: "senior" });
+    expect(queryFromParams({ q: "nurse", level: "boss" })).not.toHaveProperty("experience");
+    expect(describeSearch({ ...EMPTY_QUERY, keywords: "nurse", experience: "intern" }, "Germany")).toBe("nurse · Germany · Internship");
+  });
+
+  it("keeps a range of levels in the URL and the line (E24-6)", () => {
+    const range = { ...EMPTY_QUERY, keywords: "nurse", experience: "senior" as const, experienceTo: "lead" as const };
+    expect(searchHref(range)).toBe("/jobs?q=nurse&level=senior&levelTo=lead");
+    expect(queryFromParams({ q: "nurse", level: "senior", levelTo: "lead" })).toMatchObject({ experience: "senior", experienceTo: "lead" });
+    // "Up to" the same level, or without a level, is no range.
+    expect(queryFromParams({ q: "nurse", level: "senior", levelTo: "senior" })).not.toHaveProperty("experienceTo");
+    expect(queryFromParams({ q: "nurse", levelTo: "lead" })).not.toHaveProperty("experienceTo");
+    expect(describeSearch(range, "Germany")).toMatch(/^nurse · Germany · Senior to Lead/);
+    // Either way round.
+    expect(experienceRangeAskedFor({ experience: "lead", experienceTo: "mid" })).toEqual(["mid", "senior", "lead"]);
+    expect(experienceRangeAskedFor({ experience: "any", experienceTo: "lead" })).toBeNull();
   });
 
   it("reads the view from the URL (E14-7)", () => {
@@ -56,6 +77,16 @@ describe("search in the URL", () => {
     expect(searchQuerySchema.parse({ ...EMPTY_QUERY, keywords: " designer ", country: "DE" })).toMatchObject({ keywords: "designer", country: "de" });
     expect(searchQuerySchema.safeParse({ ...EMPTY_QUERY, radiusKm: 30 }).success).toBe(false);
     expect(searchQuerySchema.safeParse({ ...EMPTY_QUERY, country: "deu" }).success).toBe(false);
+  });
+});
+
+describe("a search in a line", () => {
+  it("names the radius only for a source that has one", () => {
+    const query = { ...EMPTY_QUERY, keywords: "product designer", place: "Hamburg", country: "de", remoteOnly: true, postedWithin: "week" as const };
+    expect(describeSearch(query, "Germany")).toBe("product designer · Hamburg, 25 km · Remote only · Past week");
+    expect(describeSearch(query, "Germany", "ADZUNA")).toBe("product designer · Hamburg, 25 km · Remote only · Past week");
+    expect(describeSearch(query, "Germany", "FREEHIRE")).toBe("product designer · Hamburg · Remote only · Past week");
+    expect(describeSearch({ ...query, place: "" }, "Germany", "FREEHIRE")).toBe("product designer · Germany · Remote only · Past week");
   });
 });
 
@@ -87,7 +118,9 @@ describe("postings", () => {
   it("checks postings sent back from the screen", () => {
     expect(foundPostingSchema.parse(posting)).toEqual(posting);
     expect(foundPostingSchema.parse({ ...posting, url: "" }).url).toBe("");
-    expect(foundPostingSchema.safeParse({ ...posting, source: "MONSTER" }).success).toBe(false);
+    // A stored id from a source that's no longer listed still reads back (#269); one that isn't an id doesn't.
+    expect(foundPostingSchema.safeParse({ ...posting, source: "MONSTER" }).success).toBe(true);
+    expect(foundPostingSchema.safeParse({ ...posting, source: "monster board" }).success).toBe(false);
     expect(foundPostingSchema.safeParse({ ...posting, url: "javascript:alert(1)" }).success).toBe(false);
   });
 

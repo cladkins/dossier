@@ -3,6 +3,7 @@ import "server-only";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "@/generated/prisma/client";
+import { createPrismaClient, isSqliteUrl } from "@/lib/database";
 import { env } from "@/lib/env";
 import { currentTenant, DEFAULT_TENANT, isTenantId } from "@/lib/tenant";
 
@@ -21,6 +22,7 @@ const TENANT_POOL_SIZE = 5;
 export function tenantDatabaseUrl(tenant: string, base = env.DATABASE_URL): string {
   if (!isTenantId(tenant)) throw new Error("Not a tenant id.");
   if (tenant === DEFAULT_TENANT) return base;
+  if (isSqliteUrl(base)) throw new Error("Several users need PostgreSQL: an SQLite file holds one person's data.");
   const url = new URL(base);
   url.pathname = `/${tenantDatabaseName(tenant, base)}`;
   return url.toString();
@@ -36,12 +38,10 @@ export function tenantDatabaseName(tenant: string, base = env.DATABASE_URL): str
 export function prismaFor(tenant: string): PrismaClient {
   let client = clients.get(tenant);
   if (!client) {
-    client = new PrismaClient({
-      adapter: new PrismaPg({
-        connectionString: tenantDatabaseUrl(tenant),
-        ...(tenant === DEFAULT_TENANT ? {} : { max: TENANT_POOL_SIZE }),
-      }),
-    });
+    client =
+      tenant === DEFAULT_TENANT
+        ? createPrismaClient(env.DATABASE_URL)
+        : new PrismaClient({ adapter: new PrismaPg({ connectionString: tenantDatabaseUrl(tenant), max: TENANT_POOL_SIZE }) });
     clients.set(tenant, client);
   }
   return client;

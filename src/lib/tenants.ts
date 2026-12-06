@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { usesSqlite } from "@/lib/database";
 import { logServerError } from "@/lib/log";
 import { prismaFor, systemPrisma, tenantDatabaseName, tenantDatabaseUrl } from "@/lib/prisma";
 import { DEFAULT_TENANT, isTenantId, runWithTenant } from "@/lib/tenant";
@@ -59,6 +60,7 @@ const ready = (globalForReady.tenantsReady ??= new Set());
 export function ensureTenant(tenant: string): Promise<void> {
   if (!isTenantId(tenant)) return Promise.reject(new Error("Not a tenant id."));
   if (tenant === DEFAULT_TENANT || ready.has(tenant)) return Promise.resolve();
+  if (usesSqlite()) return Promise.reject(new Error("Several users need PostgreSQL: with SQLite, only DOSSIER_OWNER can sign in."));
   let setup = setups.get(tenant);
   if (!setup) {
     setup = (async () => {
@@ -85,6 +87,7 @@ export function ensureTenant(tenant: string): Promise<void> {
 
 /** Every tenant with a database: the default one, then each user's. */
 export async function listTenants(): Promise<string[]> {
+  if (usesSqlite()) return [DEFAULT_TENANT];
   const prefix = `${tenantDatabaseName(DEFAULT_TENANT)}_`;
   const rows = await systemPrisma.$queryRaw<{ datname: string }[]>`SELECT datname FROM pg_database WHERE NOT datistemplate`;
   const others = rows
