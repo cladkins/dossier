@@ -111,3 +111,17 @@ describe("work for every user", () => {
     expect(logServerError).toHaveBeenCalledWith("startup", expect.any(Error));
   });
 });
+
+describe("on SQLite", () => {
+  it("has only the owner, and turns everyone else away", async () => {
+    vi.stubEnv("DATABASE_URL", "file:/data/dossier.db");
+    try {
+      expect(await listTenants()).toEqual(["default"]);
+      await expect(ensureTenant("ucccccccccccccccccccc")).rejects.toThrow(/need PostgreSQL/);
+      await expect(ensureTenant("default")).resolves.toBeUndefined();
+      expect(systemPrisma.$queryRaw).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

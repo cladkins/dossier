@@ -5,7 +5,8 @@ import { logServerError } from "@/lib/log";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import type { SettingsData } from "@/lib/settings";
 import { appVersion } from "@/lib/version";
-import { RELEASES_REPOSITORY, type Release } from "@/lib/releases";
+import { isNewer, RELEASES_REPOSITORY, type Release } from "@/lib/releases";
+import { currentTenant, DEFAULT_TENANT } from "@/lib/tenant";
 
 // The update check (E10-9, SET-12, PRD §11): "Check for updates" in
 // Settings → About, and once on each day Dossier is used while "Check for
@@ -17,17 +18,6 @@ export type UpdateCheck =
   | { status: "latest"; version: string }
   | { status: "newer"; version: string; url: string }
   | { status: "unknown" };
-
-/** 1.10.0 is newer than 1.9.2; anything after "-" (a pre-release) is ignored. */
-export function isNewer(candidate: string, current: string): boolean {
-  const parts = (version: string) => version.replace(/^v/i, "").split("-")[0].split(".").map((part) => Number(part) || 0);
-  const [a, b] = [parts(candidate), parts(current)];
-  for (let index = 0; index < Math.max(a.length, b.length); index++) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0);
-    if (difference !== 0) return difference > 0;
-  }
-  return false;
-}
 
 /** A release page is only ever linked on GitHub. */
 const isReleasePage = (url: string) => url.startsWith(`https://github.com/${RELEASES_REPOSITORY}/`);
@@ -91,7 +81,9 @@ export function dailyCheckRuns(): boolean {
 /** The calendar day in UTC: "2026-10-18". */
 const utcDay = (date: Date) => date.toISOString().slice(0, 10);
 
-const globalForCheck = globalThis as unknown as { updateCheckDay?: string };
+// Per person: each keeps their own setting and banner.
+const globalForCheck = globalThis as unknown as { updateCheckDays?: Map<string, string> };
+const checkedDays = (globalForCheck.updateCheckDays ??= new Map<string, string>());
 
 type DailyOptions = { now?: Date; runs?: boolean; fetchImpl?: typeof fetch };
 
@@ -106,8 +98,14 @@ export async function checkIfNewDay({ now = new Date(), runs = dailyCheckRuns(),
   if (!runs) return "skipped";
   const day = utcDay(now);
   // Set before anything async, so pages loading together don't check twice.
-  if (globalForCheck.updateCheckDay === day) return "skipped";
-  globalForCheck.updateCheckDay = day;
+  let tenant = DEFAULT_TENANT;
+  try {
+    tenant = currentTenant();
+  } catch {
+    // Outside a request or a tenant's work: the owner's.
+  }
+  if (checkedDays.get(tenant) === day) return "skipped";
+  checkedDays.set(tenant, day);
 
   const settings = await loadSettings();
   if (!settings.updateCheck || settings.updateCheckDay === day) return "skipped";
