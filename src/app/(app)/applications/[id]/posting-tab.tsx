@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useId } from "react";
+import { useId, useState, useTransition } from "react";
 
 import { FactList } from "@/components/fact-list";
+import { toast } from "@/components/toast";
+import { Button } from "@/components/ui/button";
 import type { FactItem } from "@/lib/profile";
 
 import { sectionHref } from "../../profile/sections";
+import { savePostingText } from "./actions";
 
 /** The Job posting tab's posting, as saved with the application. */
 export type PostingData = {
@@ -98,9 +101,45 @@ export function PostingTab({
           {posting.text.trim() ? (
             <p className="text-sm leading-[1.65] whitespace-pre-wrap text-document">{posting.text}</p>
           ) : (
-            <p className="text-sm text-muted">No posting was saved with this application.</p>
+            <AddPosting applicationId={applicationId} />
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** For an application saved without its posting: paste it here to keep it. */
+function AddPosting({ applicationId }: { applicationId: string }) {
+  const [text, setText] = useState("");
+  const [pending, startTransition] = useTransition();
+  const hint = useId();
+  const save = () => {
+    if (!text.trim() || pending) return;
+    startTransition(async () => {
+      const result = await savePostingText({ id: applicationId, text });
+      if (!result.ok) return toast(result.error);
+      toast("Posting saved.");
+    });
+  };
+  return (
+    <div className="flex flex-col gap-2.5">
+      <p id={hint} className="text-sm text-muted">
+        No posting was saved with this application. Paste it here to keep it with the application.
+      </p>
+      <textarea
+        aria-label="Job posting"
+        aria-describedby={hint}
+        rows={8}
+        value={text}
+        placeholder="Paste the job posting…"
+        onChange={(event) => setText(event.target.value)}
+        className="w-full resize-y rounded-control border border-line-input bg-input px-3 py-2.5 text-sm leading-normal placeholder:text-muted focus-visible:border-primary focus-visible:outline-offset-0"
+      />
+      <div className="flex justify-end">
+        <Button size="sm" aria-disabled={!text.trim() || pending || undefined} onClick={save}>
+          {pending ? "Saving…" : "Save posting"}
+        </Button>
       </div>
     </div>
   );

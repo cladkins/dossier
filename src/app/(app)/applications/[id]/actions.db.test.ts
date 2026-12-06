@@ -20,6 +20,7 @@ import {
   restoreUnit,
   restoreVersion,
   goBackTo,
+  savePostingText,
   saveUnit,
   sendMessage,
   setApplicationSections,
@@ -297,6 +298,23 @@ describe("setShowPhoto (#224)", () => {
 
   it("says so when the application is gone", async () => {
     expect(await setShowPhoto({ id: "gone", show: true })).toEqual({ ok: false, error: "That application no longer exists." });
+  });
+});
+
+describe("savePostingText", () => {
+  const postingText = async () => (await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } })).postingText;
+
+  it("keeps a posting pasted later with an application saved without one", async () => {
+    expect(await savePostingText({ id: "app-1", text: "  Senior Designer at Ledgerly\nYou will lead…  " })).toEqual({ ok: true, data: null });
+    expect(await postingText()).toBe("Senior Designer at Ledgerly\nYou will lead…");
+  });
+
+  it("leaves a saved posting as it is, and says when the application is gone", async () => {
+    await prisma().application.update({ where: { id: "app-1" }, data: { postingText: "The original." } });
+    expect(await savePostingText({ id: "app-1", text: "Another." })).toEqual({ ok: false, error: "This application already has its posting. Reload the page to see it." });
+    expect(await postingText()).toBe("The original.");
+    expect(await savePostingText({ id: "gone", text: "Anything." })).toEqual({ ok: false, error: "That application no longer exists." });
+    expect(await savePostingText({ id: "app-1", text: "   " })).toMatchObject({ ok: false });
   });
 });
 

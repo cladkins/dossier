@@ -7,6 +7,7 @@ import { editsSchema, matchSchema } from "@/lib/application-data";
 import { applicationFlag, latestContact } from "@/lib/application-flag";
 import { loadApplication, loadDocuments, readJson } from "@/lib/application-documents";
 import { formatShortDate } from "@/lib/dates";
+import { prisma } from "@/lib/prisma";
 import { resolveFileName } from "@/lib/file-name";
 import { refineJobKey } from "@/lib/jobs/refine";
 import { regenerateUnitJob, unitJobKey } from "@/lib/jobs/regenerate-unit";
@@ -86,6 +87,11 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
   // Where a mail linked here by mistake can go instead (public #134).
   const moveTo = emails.some((mail) => mail.direction === "INCOMING") ? await applicationChoices(id) : [];
 
+  // No text saved with it ("Already sent it?" leaves it optional): the posting from Positions it was made from, if any.
+  const fromPositions = application.postingText.trim()
+    ? null
+    : await prisma.posting.findUnique({ where: { applicationId: id }, select: { description: true, url: true } });
+
   const match = readJson(matchSchema, application.match);
   const messages = application.messages
     .map((message, index) => ({
@@ -147,9 +153,9 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       timeZone={timeZone}
       flag={flag}
       posting={{
-        text: application.postingText,
+        text: application.postingText.trim() ? application.postingText : (fromPositions?.description ?? ""),
         // New applications only keep web links, but an imported file could carry any URL (E11-5).
-        url: /^https?:\/\//i.test(application.postingUrl) ? application.postingUrl : "",
+        url: [application.postingUrl, fromPositions?.url ?? ""].find((url) => /^https?:\/\//i.test(url)) ?? "",
         pasted: formatShortDate(application.createdAt),
       }}
       match={match}

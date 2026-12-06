@@ -64,6 +64,23 @@ export const setShowPhoto = action(z.object({ id: z.string().min(1), show: z.boo
   return null;
 });
 
+/**
+ * The Job posting tab's "Save posting": the posting's text for an application
+ * saved without one, e.g. through "Already sent it?". A saved posting stays as it is.
+ */
+export const savePostingText = action(
+  z.object({ id: z.string().min(1), text: z.string().trim().min(1, "Paste the job posting first.").max(100_000) }),
+  async ({ id, text }) => {
+    const { count } = await prisma.application.updateMany({ where: { id, postingText: "" }, data: { postingText: text } });
+    if (count === 0) {
+      const exists = await prisma.application.count({ where: { id } });
+      throw new ActionError(exists ? "This application already has its posting. Reload the page to see it." : GONE);
+    }
+    refresh(id);
+    return null;
+  },
+);
+
 /** The Sections menu (#297): this resume's own order and which sections are on it. */
 export const setApplicationSections = action(z.object({ id: z.string().min(1), order: sectionLayoutSchema.shape.order, off: sectionLayoutSchema.shape.off, titles: sectionLayoutSchema.shape.titles }), async ({ id, order, off, titles }) => {
   const application = await prisma.application.findUnique({ where: { id }, select: { sections: true } });
