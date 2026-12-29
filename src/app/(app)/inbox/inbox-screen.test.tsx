@@ -2,17 +2,18 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { checkInbox, dismissEmail, linkEmail } from "@/lib/google/actions";
+import { dismissEmail, linkEmail, startInboxCheck } from "@/lib/google/actions";
 import type { EmailView } from "@/lib/google/inbox-data";
 
 import { InboxScreen } from "./inbox-screen";
 
 vi.mock("@/lib/google/actions", () => ({
-  checkInbox: vi.fn(async () => ({ ok: true, data: null })),
+  startInboxCheck: vi.fn(async () => ({ ok: true, data: "check-1" })),
   dismissEmail: vi.fn(async () => ({ ok: true, data: null })),
   linkEmail: vi.fn(async () => ({ ok: true, data: null })),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/inbox" }));
+vi.mock("@/hooks/use-job", () => ({ useJob: () => null }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 
 const email = (extra: Partial<EmailView>): EmailView => ({
@@ -33,6 +34,7 @@ const email = (extra: Partial<EmailView>): EmailView => ({
   replyGaps: [],
   handled: false,
   read: true,
+  readingJob: null,
   application: { id: "nw", company: "Northwind", role: "Designer", status: "SENT" },
   ...extra,
 });
@@ -60,7 +62,7 @@ describe("InboxScreen (E15-3)", () => {
     await user.click(within(unmatched).getByRole("button", { name: "Not job-related" }));
     expect(dismissEmail).toHaveBeenCalledWith({ emailId: "e2" });
     await user.click(screen.getByRole("button", { name: "Check now" }));
-    expect(checkInbox).toHaveBeenCalled();
+    expect(startInboxCheck).toHaveBeenCalled();
   });
 
   it("says once that mail isn't read without an AI provider (#358)", () => {

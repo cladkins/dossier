@@ -37,7 +37,7 @@ export type BackupStatus = {
 };
 
 type Summary = { applications: number; roles: number; skills: number; themes: number; notes: number };
-type Preview = { file: File; incoming: Summary; current: Summary; exportedAt: string };
+type Preview = { file: File; incoming: Summary; current: Summary; exportedAt: string; /** Public pages that are online, which an import takes offline (1.17). */ pagesLive: number };
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** "8 applications, 3 roles, 12 skills and 1 custom theme" */
@@ -280,6 +280,7 @@ export function DataSection({
               The file, exported {new Date(preview.exportedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}, has{" "}
               {describe(preview.incoming)}. It replaces your profile, settings and {describe(preview.current)}. Your current data is
               backed up first.
+              {preview.pagesLive > 0 && ` Your public ${preview.pagesLive === 1 ? "page goes" : "pages go"} offline until you publish again.`}
             </>
           }
           confirmLabel="Import and replace"

@@ -124,6 +124,8 @@ test("a stale tab toggles only enabled and validates the current query's country
   await other.getByRole("button", { name: "Save search", exact: true }).click();
   await expect(other.getByRole("switch", { name: "Renamed elsewhere", exact: true })).toBeVisible();
   await other.getByRole("button", { name: "Move down: Renamed elsewhere", exact: true }).click();
+  // Every button is disabled while the move is saved; Move up comes back once it is.
+  await expect(other.getByRole("button", { name: "Move up: Renamed elsewhere", exact: true })).toBeEnabled();
   await expect(other.getByRole("button", { name: "Move down: Renamed elsewhere", exact: true })).toBeDisabled();
   const currentRow = () => sql(`SELECT id, name, query, sort, enabled FROM "AgentSearch" WHERE id = $1`, [original.id]);
   const [edited] = await currentRow();
@@ -203,7 +205,7 @@ test("all searches share scores/quota, retain partial source results and immutab
   const response = await page.request.get("/api/export");
   expect(response.ok()).toBe(true);
   const exported = await response.json();
-  expect(exported.schemaVersion).toBe(16);
+  expect(exported.schemaVersion).toBe(18);
   expect(exported.agentSearches.map((search: { name: string }) => search.name)).toEqual(["New design name", "Unavailable"]);
   // Each candidate's searches, the skipped one's too.
   expect(exported.agentCandidateSearches).toHaveLength(6);

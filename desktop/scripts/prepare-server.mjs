@@ -11,18 +11,27 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-const NODE_VERSION = "24.22.3";
+const NODE_VERSION = "24.24.0";
 const NODE_ABI = "137";
 const BETTER_SQLITE3_VERSION = "12.11.1";
+const SHARP_VERSION = "0.35.5";
 
 const DOWNLOADS = {
   linux: {
-    node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz`, sha256: "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2" },
+    node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz`, sha256: "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937" },
     sqlite: { sha256: "99c43785639d5d3690c396ba245ee680ac8b469a46b19233a3546f0eb7f8e312" },
+    sharp: [
+      { name: "sharp-linux-x64", version: SHARP_VERSION, sha256: "556787285d3244c07686a355de5b5a4c4d0019a12785bf24764e756a96ea3334" },
+      { name: "sharp-libvips-linux-x64", version: "1.3.4", sha256: "e371cb713fc8822c96a0d3fb60a3d092799d0aefab6d7f1fb3b72d8d75f1d109" },
+    ],
   },
   win32: {
-    node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/win-x64/node.exe`, sha256: "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6" },
+    node: { url: `https://nodejs.org/dist/v${NODE_VERSION}/win-x64/node.exe`, sha256: "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e" },
     sqlite: { sha256: "4ee5e653174d6ddd301605d351798cdae2613da06c4f37ecdce263021fcf1255" },
+    // The Windows package includes libvips beside the addon.
+    sharp: [
+      { name: "sharp-win32-x64", version: SHARP_VERSION, sha256: "16a804181ddd258ca6fe7079b2faa0c0356654c9db3d93ab0a80ec5e5161c3d4" },
+    ],
   },
 };
 
@@ -99,12 +108,60 @@ cpSync(path.join(desktop, "..", "public"), path.join(server, "public"), { recurs
 // Only what the server needs, as a list of what to keep. The standalone folder
 // also holds whatever Next.js traced from the project, and it copies .env into
 // it: on a developer's machine, that's their real secrets.
-const KEEP = new Set([".next", "node_modules", "package.json", "public", "server.js"]);
+const KEEP = new Set([".next", "node_modules", "package.json", "public", "server.js", "src"]);
 for (const entry of readdirSync(server)) {
   if (!KEEP.has(entry)) rmSync(path.join(server, entry), { recursive: true, force: true });
 }
-// Nothing uses sharp, which is only for next/image, and it's the other native package.
-for (const unused of ["node_modules/sharp", "node_modules/@img"]) rmSync(path.join(server, unused), { recursive: true, force: true });
+// Only the Word runtime assets belong under src, not arbitrary traced sources.
+const fonts = path.join(server, "src", "fonts", "word");
+if (!existsSync(path.join(fonts, "manifest.json"))) throw new Error("The standalone build is missing Word fonts; rebuild with outputFileTracingIncludes.");
+for (const entry of readdirSync(path.join(server, "src"))) {
+  if (entry !== "fonts") rmSync(path.join(server, "src", entry), { recursive: true, force: true });
+}
+for (const entry of readdirSync(path.dirname(fonts))) {
+  if (entry !== "word") rmSync(path.join(path.dirname(fonts), entry), { recursive: true, force: true });
+}
+const manifest = JSON.parse(readFileSync(path.join(fonts, "manifest.json"), "utf8"));
+for (const face of manifest.faces) {
+  const file = path.join(fonts, path.relative("word", face.file));
+  if (!existsSync(file) || createHash("sha256").update(readFileSync(file)).digest("hex") !== face.sha256) {
+    throw new Error(`The standalone build has a missing or stale Word font: ${face.file}.`);
+  }
+}
+
+// Word photo masks use sharp even though next/image is disabled. Keep its JS
+// and replace the builder's native addons with verified target-platform ones.
+// Next may trace multiple copies at hashed paths, each with its own dependencies.
+const sharpFolders = [...filesUnder(server)]
+  .filter((file) => path.basename(file) === "package.json" && path.basename(path.dirname(file)).startsWith("sharp"))
+  .filter((file) => JSON.parse(readFileSync(file, "utf8")).name === "sharp")
+  .map((file) => path.dirname(file));
+if (!sharpFolders.length) throw new Error("The standalone build is missing sharp, required for Word photo masks.");
+function removeSharpNativePackages(scope) {
+  if (!existsSync(scope)) return;
+  for (const entry of readdirSync(scope)) {
+    // @img/colour is portable JS required by sharp, not a native addon.
+    if (entry.startsWith("sharp-")) rmSync(path.join(scope, entry), { recursive: true, force: true });
+  }
+}
+for (const folder of sharpFolders) {
+  const version = JSON.parse(readFileSync(path.join(folder, "package.json"), "utf8")).version;
+  if (version !== SHARP_VERSION) throw new Error(`The build has sharp ${version}; this script pins ${SHARP_VERSION}.`);
+  removeSharpNativePackages(path.join(folder, "node_modules", "@img"));
+}
+removeSharpNativePackages(path.join(server, "node_modules", "@img"));
+for (const asset of downloads.sharp) {
+  const archive = path.join(scratch, `${asset.name}.tgz`);
+  const unpacked = path.join(scratch, asset.name);
+  mkdirSync(unpacked, { recursive: true });
+  writeFileSync(archive, await download(`https://registry.npmjs.org/@img/${asset.name}/-/${asset.name}-${asset.version}.tgz`, asset.sha256));
+  run("tar", ["-xzf", archive, "-C", unpacked, "--strip-components=1"]);
+  const pkg = JSON.parse(readFileSync(path.join(unpacked, "package.json"), "utf8"));
+  if (pkg.name !== `@img/${asset.name}` || pkg.version !== asset.version) throw new Error(`Unexpected package in ${asset.name}.`);
+  for (const folder of sharpFolders) {
+    cpSync(unpacked, path.join(folder, "node_modules", "@img", asset.name), { recursive: true });
+  }
+}
 
 // The SQLite driver, for this platform.
 const sqliteAsset = `better-sqlite3-v${BETTER_SQLITE3_VERSION}-node-v${NODE_ABI}-${values.platform}-x64.tar.gz`;

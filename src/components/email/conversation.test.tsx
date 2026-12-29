@@ -9,10 +9,10 @@ import {
   linkEmail,
   loadFreeSlots,
   markHandled,
-  rereadEmail,
   saveReplyDraft,
   sendReplyEmail,
   startDraftingReply,
+  startReadingEmail,
 } from "@/lib/google/actions";
 import type { EmailView } from "@/lib/google/inbox-data";
 
@@ -24,10 +24,10 @@ vi.mock("@/lib/google/actions", () => ({
   linkEmail: vi.fn(async () => ({ ok: true, data: null })),
   loadFreeSlots: vi.fn(async () => ({ ok: true, data: { slots: [{ start: "2026-10-20T08:00:00.000Z", label: "Tue 20 Oct, 10:00–10:45" }, { start: "2026-10-21T12:00:00.000Z", label: "Wed 21 Oct, 14:00–14:45" }], timeZone: "Europe/Berlin", fromCalendar: true } })),
   markHandled: vi.fn(async () => ({ ok: true, data: null })),
-  rereadEmail: vi.fn(async () => ({ ok: true, data: null })),
   saveReplyDraft: vi.fn(async () => ({ ok: true, data: null })),
   sendReplyEmail: vi.fn(async () => ({ ok: true, data: null, toast: "Answer sent." })),
   startDraftingReply: vi.fn(async () => ({ ok: true, data: "job-1" })),
+  startReadingEmail: vi.fn(async () => ({ ok: true, data: "read-1" })),
 }));
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -59,6 +59,7 @@ const email = (extra: Partial<EmailView> = {}): EmailView => ({
   replyGaps: [],
   handled: false,
   read: true,
+  readingJob: null,
   application: { id: "nw", company: "Northwind", role: "Designer", status: "SENT" },
   ...extra,
 });
@@ -123,15 +124,28 @@ describe("Conversation (E15-3, E15-4)", () => {
     expect(loadFreeSlots).not.toHaveBeenCalledTimes(2);
   });
 
-  it("reads an unread mail on request, and reopens an answered one", async () => {
+  it("reads an unread mail on request in the background, and reopens an answered one", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<Conversation emails={[email({ read: false, kind: null })]} aiReady />);
     await user.click(screen.getByRole("button", { name: "Read it now" }));
-    expect(rereadEmail).toHaveBeenCalledWith({ emailId: "e1" });
+    expect(startReadingEmail).toHaveBeenCalledWith({ emailId: "e1" });
+    // The Action is over once the job has started: only the button waits for the AI (public issue 191).
+    expect(screen.getByRole("button", { name: "Reading…" })).toBeDisabled();
+    expect(router.refresh).not.toHaveBeenCalled();
+    act(() => jobs.listener?.({ id: "read-1", type: "read-email", status: "DONE", step: null, error: null, result: null }));
+    await waitFor(() => expect(router.refresh).toHaveBeenCalled());
     rerender(<Conversation emails={[email({ handled: true, kind: "REJECTION", suggestedStatus: null })]} aiReady />);
     expect(screen.getByText(/No answer needed\./)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Answer anyway" }));
     expect(markHandled).toHaveBeenCalledWith({ emailId: "e1", handled: false });
+  });
+
+  it("follows a read still going after a reload, and says when it failed", async () => {
+    render(<Conversation emails={[email({ read: false, kind: null, readingJob: "read-1" })]} aiReady />);
+    expect(screen.getByRole("button", { name: "Reading…" })).toBeDisabled();
+    act(() => jobs.listener?.({ id: "read-1", type: "read-email", status: "FAILED", step: null, error: "The model took too long to answer. Try again, or pick a faster model.", result: null }));
+    expect(toast).toHaveBeenCalledWith("The model took too long to answer. Try again, or pick a faster model.");
+    expect(screen.getByRole("button", { name: "Read it now" })).toBeEnabled();
   });
 
   it("collapses older messages to their summary", async () => {

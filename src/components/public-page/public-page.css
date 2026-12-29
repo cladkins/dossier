@@ -1,0 +1,520 @@
+/*
+ * The public page's designs (1.17). Everything is in a cascade layer of its
+ * own, after the app's, so the user's own CSS (which is in no layer) always
+ * wins, whatever its selectors. The class names and --page-* properties are
+ * documented for that CSS (README.md in this folder): don't rename them.
+ *
+ * Colours come in pairs, light-dark(light, dark), and follow the scheme the
+ * page was given in data-scheme: light, dark, or the visitor's. Both have to
+ * be in this file: the build rewrites light-dark() for older browsers into
+ * variables it sets next to each color-scheme it finds in a stylesheet, so
+ * either one in an inline <style> would go by another scheme.
+ */
+@layer theme, base, components, utilities, public-page;
+
+@layer public-page {
+  :root {
+    --page-background: light-dark(#ffffff, #171614);
+    --page-surface: light-dark(#f8f7f4, #211f1c);
+    --page-ink: light-dark(#1d1c1a, #eeeae3);
+    --page-muted: light-dark(#5d5952, #aea99f);
+    --page-line: light-dark(rgb(29 28 26 / 0.14), rgb(240 237 231 / 0.16));
+    --page-accent-text: light-dark(var(--page-accent-on-light), var(--page-accent-on-dark));
+    --page-tint: color-mix(in srgb, var(--page-accent) 9%, var(--page-background));
+    --page-width: 720px;
+    --page-gap: 56px;
+    --page-entry-gap: 28px;
+    --page-radius: 14px;
+  }
+
+  :root:has(.page[data-scheme="light"]) {
+    color-scheme: light;
+  }
+
+  :root:has(.page[data-scheme="dark"]) {
+    color-scheme: dark;
+  }
+
+  :root:has(.page[data-scheme="auto"]) {
+    color-scheme: light dark;
+  }
+
+  html {
+    scroll-padding-top: 32px;
+  }
+
+  html,
+  body {
+    background: var(--page-background);
+  }
+
+  .page {
+    min-height: 100dvh;
+    background: var(--page-background);
+    color: var(--page-ink);
+    font-family: var(--page-body-font);
+    font-size: 16.5px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  .page[data-spacing="compact"] {
+    --page-gap: 38px;
+    --page-entry-gap: 20px;
+    font-size: 15.5px;
+    line-height: 1.5;
+  }
+
+  .page[data-spacing="airy"] {
+    --page-gap: 80px;
+    --page-entry-gap: 38px;
+    font-size: 17.5px;
+    line-height: 1.7;
+  }
+
+  .page a {
+    color: var(--page-accent-text);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 0.18em;
+  }
+
+  .page a:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .page :focus-visible {
+    outline: 2px solid var(--page-ink);
+    outline-offset: 3px;
+    border-radius: 3px;
+  }
+
+  .page-frame {
+    max-width: calc(var(--page-width) + 48px);
+    margin: 0 auto;
+    padding: clamp(36px, 8vw, 88px) 24px;
+  }
+
+  /* ── The header ─────────────────────────────────────────────────────────── */
+
+  .page-header {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    margin-bottom: var(--page-gap);
+  }
+
+  .page-intro {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .page-photo {
+    flex: none;
+    width: 128px;
+    height: 128px;
+    object-fit: cover;
+    /* Photos are 3:4 portraits: a square one keeps the face, which is near the top. */
+    object-position: 50% 22%;
+  }
+
+  .page-photo[data-shape="circle"] {
+    border-radius: 50%;
+  }
+
+  .page-photo[data-shape="rounded"] {
+    border-radius: 20px;
+  }
+
+  .page-name {
+    font-family: var(--page-head-font);
+    font-size: clamp(2.1rem, 1.5rem + 2.6vw, 3.2rem);
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  .page-headline {
+    margin-top: 8px;
+    color: var(--page-muted);
+    font-size: 1.16em;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+
+  .page-contacts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+    margin-top: 14px;
+    font-size: 0.94em;
+  }
+
+  /* ── Sections and what's in them ────────────────────────────────────────── */
+
+  .page-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--page-gap);
+  }
+
+  .page-section-title {
+    margin-bottom: 18px;
+    font-family: var(--page-head-font);
+    font-size: 1.42em;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.005em;
+  }
+
+  /* A summary that opens the page needs no title; screen readers still get it. */
+  .page-section[data-lead] .page-section-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .page-section-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--page-entry-gap);
+  }
+
+  .page-section[data-section="summary"] .page-section-body {
+    gap: 0.8em;
+  }
+
+  .page-section[data-lead] .page-summary {
+    font-size: 1.12em;
+    text-wrap: pretty;
+  }
+
+  .page-entry-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 20px;
+    align-items: baseline;
+  }
+
+  .page-entry-title {
+    grid-column: 1;
+    font-size: 1.04em;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .page-entry-place {
+    grid-column: 1;
+    color: var(--page-muted);
+    line-height: 1.45;
+  }
+
+  .page-entry-dates {
+    grid-row: 1;
+    grid-column: 2;
+    color: var(--page-muted);
+    font-size: 0.88em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .page-entry-note {
+    margin-top: 6px;
+    color: var(--page-muted);
+    font-size: 0.95em;
+    white-space: pre-line;
+  }
+
+  .page-entry-points {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 10px;
+    padding-inline-start: 1.15em;
+    list-style: disc;
+  }
+
+  .page-entry-points ::marker {
+    color: var(--page-accent-text);
+  }
+
+  .page-entry-skills {
+    margin-top: 10px;
+    color: var(--page-muted);
+    font-size: 0.88em;
+  }
+
+  .page-entry-skills-label {
+    margin-inline-end: 0.35em;
+    color: var(--page-accent-text);
+    font-weight: 600;
+  }
+
+  .page-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .page-skills {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .page-skill-group-title {
+    margin-bottom: 8px;
+    color: var(--page-muted);
+    font-size: 0.88em;
+    font-weight: 600;
+  }
+
+  .page-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .page-chip {
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--page-tint);
+    font-size: 0.9em;
+    line-height: 1.5;
+  }
+
+  .page-languages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 36px;
+  }
+
+  .page-language dt {
+    font-weight: 600;
+  }
+
+  .page-language dd {
+    color: var(--page-muted);
+    font-size: 0.92em;
+  }
+
+  /* ── Sidebar: who it is stays in view, what they did scrolls ────────────── */
+
+  @media (min-width: 900px) {
+    .page[data-design="sidebar"] .page-frame {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      gap: clamp(48px, 7vw, 104px);
+      max-width: 1120px;
+      padding-block: 0;
+    }
+
+    .page[data-design="sidebar"] .page-header {
+      position: sticky;
+      top: 0;
+      flex-direction: column;
+      align-items: flex-start;
+      align-self: start;
+      max-height: 100dvh;
+      margin: 0;
+      padding-block: 80px 40px;
+      overflow-y: auto;
+    }
+
+    .page[data-design="sidebar"] .page-intro {
+      flex: none;
+    }
+
+    .page[data-design="sidebar"] .page-photo {
+      width: 144px;
+      height: 144px;
+    }
+
+    .page[data-design="sidebar"] .page-name {
+      font-size: 2.35rem;
+    }
+
+    .page[data-design="sidebar"] .page-contacts {
+      flex-direction: column;
+      margin-top: 20px;
+    }
+
+    .page[data-design="sidebar"] .page-main {
+      padding-block: 84px;
+    }
+  }
+
+  .page-nav {
+    font-size: 0.92em;
+  }
+
+  .page-nav ul {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .page .page-nav a {
+    color: var(--page-muted);
+    text-decoration: none;
+  }
+
+  .page .page-nav a:hover {
+    color: var(--page-ink);
+  }
+
+  /* With the sections right below, a list of them only gets in the way. */
+  @media (max-width: 899px) {
+    .page-nav {
+      display: none;
+    }
+  }
+
+  /* ── Banner: a band of the accent, titles in the margin ─────────────────── */
+
+  .page[data-design="banner"] {
+    --page-width: 940px;
+    /* The band is 100vw wide, which counts the scrollbar. */
+    overflow-x: clip;
+  }
+
+  .page[data-design="banner"] .page-frame {
+    padding-top: 0;
+  }
+
+  .page[data-design="banner"] .page-header {
+    /* As wide as the window, with its text in line with the page's. */
+    margin-inline: calc(50% - 50vw);
+    padding: clamp(44px, 7vw, 84px) max(24px, calc(50vw - var(--page-width) / 2));
+    background: var(--page-accent);
+    color: var(--page-on-accent);
+  }
+
+  .page[data-design="banner"] :is(.page-headline, .page-contact, .page-contact a) {
+    color: inherit;
+  }
+
+  .page[data-design="banner"] .page-header :focus-visible {
+    outline-color: currentColor;
+  }
+
+  .page[data-design="banner"] .page-photo {
+    width: 148px;
+    height: 148px;
+  }
+
+  @media (min-width: 760px) {
+    .page[data-design="banner"] .page-section {
+      display: grid;
+      grid-template-columns: 200px minmax(0, 1fr);
+      gap: 40px;
+      padding-top: 26px;
+      border-top: 1px solid var(--page-line);
+    }
+
+    .page[data-design="banner"] .page-section[data-lead] {
+      padding-top: 0;
+      border-top: 0;
+    }
+
+    .page[data-design="banner"] .page-section[data-lead] .page-section-body {
+      grid-column: 1 / -1;
+    }
+
+    .page[data-design="banner"] .page-section-title {
+      margin: 0;
+      font-size: 1.22em;
+    }
+  }
+
+  /* ── Cards ──────────────────────────────────────────────────────────────── */
+
+  .page[data-design="cards"] {
+    --page-width: 860px;
+    --page-card: light-dark(#ffffff, #262420);
+    background: light-dark(color-mix(in srgb, var(--page-accent) 5%, #f4f2ed), #171614);
+  }
+
+  .page[data-design="cards"] .page-frame {
+    padding-block: clamp(20px, 5vw, 56px);
+  }
+
+  .page[data-design="cards"] :is(.page-header, .page-section) {
+    padding: clamp(22px, 4vw, 38px);
+    border: 1px solid var(--page-line);
+    border-radius: var(--page-radius);
+    background: var(--page-card);
+  }
+
+  .page[data-design="cards"] .page-header {
+    margin-bottom: 20px;
+  }
+
+  .page[data-design="cards"] .page-main {
+    gap: 20px;
+  }
+
+  .page[data-design="cards"] .page-section-title {
+    font-size: 1.24em;
+  }
+
+  /* ── Narrow screens ─────────────────────────────────────────────────────── */
+
+  @media (max-width: 620px) {
+    .page-header {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 20px;
+    }
+
+    .page-photo,
+    .page[data-design="banner"] .page-photo {
+      width: 104px;
+      height: 104px;
+    }
+
+    .page-entry-head {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .page-entry-dates {
+      grid-row: auto;
+      grid-column: 1;
+    }
+  }
+
+  /* ── The resume in its theme ────────────────────────────────────────────── */
+
+  .page-resume {
+    display: flex;
+    justify-content: center;
+    padding: clamp(0px, 4vw, 48px);
+    background: #e8e5de;
+    container-type: inline-size;
+  }
+
+  .page-sheet {
+    height: fit-content;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 12px 40px rgb(0 0 0 / 0.12);
+  }
+
+  /* ── On paper ───────────────────────────────────────────────────────────── */
+
+  @media print {
+    .page-nav {
+      display: none;
+    }
+
+    .page-entry,
+    .page-section-title {
+      break-inside: avoid;
+    }
+  }
+}

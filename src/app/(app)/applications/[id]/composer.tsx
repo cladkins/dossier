@@ -11,8 +11,11 @@ import { cn } from "@/lib/cn";
 
 import type { Tab } from "./tabs";
 
-/** Change asks for a change to a document; Ask only answers (E30-10, AP5, public issue 132). */
-export type ComposerMode = "change" | "ask";
+/**
+ * Change asks for a change to a document; Ask only answers (E30-10, AP5, public issue 132); Answer a form answers an
+ * application form's questions as the candidate, to paste (public issue 153).
+ */
+export type ComposerMode = "change" | "ask" | "form";
 
 /** The unit the next change is about, picked with "Ask AI". */
 export type ComposerTarget = { label: string; name: string };
@@ -30,9 +33,15 @@ function askSuggestions(status: ApplicationStatus): string[] {
   return ["What matters most to them?", "Which gaps should I address?", "What should I ask them?"];
 }
 
+/** Questions forms often ask, and the ones in the posting. */
+const FORM_SUGGESTIONS = ["Why do you want to work here?", "Describe a project you're proud of", "Answer the posting's questions"];
+
+const LABELS: Record<ComposerMode, string> = { change: "Ask for a change", ask: "Ask a question", form: "Paste the form's questions" };
+
 /** The box's placeholder, by mode, tab and status. */
 function composerPlaceholder(mode: ComposerMode, tab: Tab, status: ApplicationStatus, target: ComposerTarget | null): string {
   if (mode === "change") return target ? `What should change in the ${target.name}?` : (CHANGE_PLACEHOLDERS[tab] ?? "Ask for a change");
+  if (mode === "form") return "Paste a question from the application form, with its limit if it has one";
   if (status === "INTERVIEW") return "Ask for help getting ready…";
   if (status === "OFFER") return "Ask about the offer…";
   return "Ask about this job, or how you fit it";
@@ -40,7 +49,7 @@ function composerPlaceholder(mode: ComposerMode, tab: Tab, status: ApplicationSt
 
 /**
  * The composer (E30-10, design 3b): floating at the bottom of the canvas,
- * with suggestion chips, Change or Ask, and the box. Enter sends, and
+ * with suggestion chips, Change, Ask or Answer a form, and the box. Enter sends, and
  * Shift+Enter starts a new line. What's above it, the latest change and the
  * history, comes from the page (`above`).
  */
@@ -80,8 +89,8 @@ export function Composer({
 }) {
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
-  const shown = canChange ? mode : "ask";
-  const chips = shown === "ask" ? askSuggestions(status) : suggestions;
+  const shown = mode === "change" && !canChange ? "ask" : mode;
+  const chips = shown === "ask" ? askSuggestions(status) : shown === "form" ? FORM_SUGGESTIONS : suggestions;
 
   useEffect(() => {
     if (focusRequest > 0) input.current?.focus();
@@ -99,7 +108,7 @@ export function Composer({
         {above}
         <section aria-label="Composer" className="flex flex-col gap-2.5 rounded-[16px] border border-line-strong bg-card py-3 pr-3 pl-4 shadow-menu">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
+            <div className="flex min-w-0 grow basis-[280px] flex-wrap gap-1.5">
               {!aiReady ? (
                 <p className="py-1 text-meta text-muted">
                   This needs an AI provider.{" "}
@@ -129,6 +138,7 @@ export function Composer({
               options={[
                 { value: "change", label: "Change", disabled: !canChange },
                 { value: "ask", label: "Ask" },
+                { value: "form", label: "Answer a form" },
               ]}
             />
           </div>
@@ -146,7 +156,7 @@ export function Composer({
             <Sparkles size={16} aria-hidden="true" className="mb-2.5 flex-none text-muted" />
             <textarea
               ref={input}
-              aria-label={shown === "ask" ? "Ask a question" : "Ask for a change"}
+              aria-label={LABELS[shown]}
               rows={1}
               value={draft}
               placeholder={composerPlaceholder(shown, tab, status, target)}
@@ -162,7 +172,7 @@ export function Composer({
                 "max-h-40 min-h-9 w-full flex-1 resize-none bg-transparent py-2 text-[14.5px] leading-normal text-ink outline-none [field-sizing:content] placeholder:text-muted",
               )}
             />
-            <Button size="sm" className="flex-none px-3.5 py-[7px]" aria-disabled={thinking || !draft.trim() || undefined} onClick={() => void send(draft)}>
+            <Button size="sm" className="flex-none px-3.5 py-[7px]" aria-disabled={thinking || !draft.trim() || !aiReady || undefined} onClick={() => void send(draft)}>
               Send
             </Button>
           </div>

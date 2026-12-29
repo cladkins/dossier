@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BUILT_IN_THEMES, type ThemeData } from "@/lib/themes";
 
@@ -20,6 +21,18 @@ export const THEME_FIELDS = {
   dateStyle: true,
   photoShape: true,
   photoPosition: true,
+  photoSize: true,
+  highlight: true,
+  pageStyle: true,
+  nameStyle: true,
+  languageStyle: true,
+  edgeBar: true,
+  verticalWord: true,
+  word: true,
+  glow: true,
+  quoteMark: true,
+  scriptHeadline: true,
+  keepsLayout: true,
 } as const;
 
 const builtInOrder = new Map(BUILT_IN_THEMES.map((theme, index) => [theme.id, index]));
@@ -45,6 +58,6 @@ export async function loadThemeUsage(): Promise<Record<string, number>> {
 }
 
 /** One theme, or null when it doesn't exist. */
-export async function loadTheme(id: string): Promise<ThemeData | null> {
-  return prisma.theme.findUnique({ where: { id }, select: THEME_FIELDS });
+export async function loadTheme(id: string, db: PrismaClient | Prisma.TransactionClient = prisma): Promise<ThemeData | null> {
+  return db.theme.findUnique({ where: { id }, select: THEME_FIELDS });
 }

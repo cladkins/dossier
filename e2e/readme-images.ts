@@ -18,10 +18,11 @@ What we're looking for
 - Experience with Kubernetes
 - Dutch is a plus`;
 
-/** Fonts loaded and nothing left to fetch, so no screenshot catches a fallback font. */
+/** Fonts loaded, nothing left to fetch and every animation that ends ended, so no screenshot catches a fallback font or a half-drawn motto. */
 async function shot(page: Page, name: string): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForLoadState("networkidle");
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished)));
   await page.screenshot({ path: `${IMAGES}/${name}.png` });
 }
 
@@ -67,9 +68,33 @@ test.describe("the board", () => {
 
   test("applications in progress", async ({ page }) => {
     await page.goto("/applications?filter=active");
-    await expect(page.getByText("Kestrel Maps")).toBeVisible();
+    await expect(page.getByText("Kestrel Maps", { exact: true })).toBeVisible();
     await shot(page, "applications");
   });
+});
+
+// A published public page (1.17), as on a server with an address of its own; it goes again afterwards.
+test("a public page with its look", async ({ page }) => {
+  await page.goto("/public-page");
+  await page.getByRole("checkbox", { name: /^City and country/ }).check();
+  await page.getByRole("checkbox", { name: /^LinkedIn/ }).check();
+  await page.getByRole("tab", { name: "Look" }).click();
+  await page.getByRole("radio", { name: /^Banner/ }).click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Published", exact: true })).toBeVisible();
+  await sql(`UPDATE "PublicPage" SET slug = 'jane-doe'`);
+  // The screen as a reverse proxy asks for it, without the upgrade to HTTPS that this server doesn't have.
+  await page.route(/\/public-page$/, async (route) => {
+    const response = await route.fetch({ headers: { ...route.request().headers(), "x-forwarded-host": "dossier.example.com", "x-forwarded-proto": "https" } });
+    const headers = response.headers();
+    await route.fulfill({ response, headers: { ...headers, "content-security-policy": headers["content-security-policy"].replace("; upgrade-insecure-requests", "") } });
+  });
+  await page.goto("/public-page");
+  await expect(page.getByLabel("The page's address")).toHaveText("https://dossier.example.com/p/jane-doe");
+  await expect(page.frameLocator("iframe").getByRole("heading", { level: 1, name: "Jane Doe" })).toBeVisible();
+  await page.getByRole("tab", { name: "Look" }).click();
+  await shot(page, "public-page");
+  await sql(`DELETE FROM "PublicPage"`);
 });
 
 // Gmail connected to the fake Google, with replies made up for the demo
@@ -88,11 +113,11 @@ test("the inbox with replies from Gmail", async ({ page }) => {
   );
   const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
   const replies = [
-    { app: "Kestrel Maps", from: ["Priya Raman", "priya.raman@kestrelmaps.example"], subject: "Re: Application: Product Designer, Mobile", hours: 2, kind: "INTERVIEW", summary: "Invites you to a 30-minute intro call and asks when you're free next week.", questions: ["Which times next week work for you?"], suggested: "INTERVIEW" },
-    { app: "Tidewater Energy", from: ["Marco Lindqvist", "m.lindqvist@tidewater.example"], subject: "Re: Senior UX Designer", hours: 26, kind: "QUESTION", summary: "Asks for your salary expectations and when you could start.", questions: ["What are your salary expectations?", "When could you start?"], suggested: null },
+    { app: "Kestrel Maps", from: ["Kestrel Maps Hiring", "hiring@kestrelmaps.example"], subject: "Re: Application: Product Designer, Mobile", hours: 2, kind: "INTERVIEW", summary: "Invites you to a 30-minute intro call and asks when you're free next week.", questions: ["Which times next week work for you?"], suggested: "INTERVIEW" },
+    { app: "Tidewater Energy", from: ["Tidewater Energy Recruiting", "recruiting@tidewater.example"], subject: "Re: Senior UX Designer", hours: 26, kind: "QUESTION", summary: "Asks for your salary expectations and when you could start.", questions: ["What are your salary expectations?", "When could you start?"], suggested: null },
     { app: null, from: ["Harbour Freight Talent", "talent@harbourfreight.example"], subject: "Your profile caught our eye", hours: 30, kind: null, summary: "", questions: [], suggested: null },
     { app: "Meridian Bank", from: ["Meridian Bank Careers", "no-reply@meridianbank.example"], subject: "We've received your application", hours: 50, kind: "ACKNOWLEDGEMENT", summary: "Confirms they received your application and will be in touch.", questions: [], suggested: null, handled: true },
-    { app: "Parcelhub", from: ["Sofie Bakker", "sofie@parcelhub.example"], subject: "Re: Senior Product Designer", hours: 75, kind: "REJECTION", summary: "Says they've gone ahead with other candidates.", questions: [], suggested: null, handled: true },
+    { app: "Parcelhub", from: ["Parcelhub Recruiting", "recruiting@parcelhub.example"], subject: "Re: Senior Product Designer", hours: 75, kind: "REJECTION", summary: "Says they've gone ahead with other candidates.", questions: [], suggested: null, handled: true },
   ];
   for (const [index, reply] of replies.entries()) {
     await sql(
@@ -149,7 +174,7 @@ test.describe("the dashboard's calendar", () => {
     const add = (summary: string, [start, end]: string[]) => inFakeCalendar("POST", undefined, { summary, start: { dateTime: start }, end: { dateTime: end } });
     for (const slot of week.at) await add("Stand-up", slot);
     for (const slot of week.gym) await add("Gym", slot);
-    await add("Lunch with Sam", week.lunch);
+    await add("Team lunch", week.lunch);
     await add("Dentist", week.dentist);
     await add("Portfolio review", week.review);
     await inFakeCalendar("POST", undefined, { summary: "Weekend in Utrecht", start: { date: week.trip[0] }, end: { date: week.trip[1] } });
@@ -161,18 +186,17 @@ test.describe("the dashboard's calendar", () => {
   });
 });
 
-// Last, since it adds an application the other screens shouldn't show.
-test("a new application: how you match", async ({ page }) => {
-  await page.goto("/new?fresh=1");
-  await page.getByLabel("Job posting").fill(POSTING);
-  await page.getByRole("button", { name: "Read the posting" }).click();
-  const match = page.getByRole("heading", { name: "What I read from the posting" });
-  await expect(match).toBeVisible();
-  await expect(page.getByText("Experience with Kubernetes")).toBeVisible();
-  // The read-out at the top.
-  await match.evaluate((heading) => {
-    heading.scrollIntoView({ block: "start" });
-    window.scrollBy(0, -56);
+// Last, since it adds an application the other screens shouldn't show. Wide enough for
+// how the profile covers the posting to sit beside what was read from it.
+test.describe("a new application", () => {
+  test.use({ viewport: { width: 1680, height: 900 } });
+
+  test("how you match", async ({ page }) => {
+    await page.goto("/new?fresh=1");
+    await page.getByLabel("Job posting").fill(POSTING);
+    await page.getByRole("button", { name: "Read the posting" }).click();
+    await expect(page.getByRole("heading", { name: "What I read from the posting" })).toBeVisible();
+    await expect(page.getByText("Not covered: Experience with Kubernetes")).toBeVisible();
+    await shot(page, "new-application");
   });
-  await shot(page, "new-application");
 });

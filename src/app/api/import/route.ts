@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { JobStatus } from "@/generated/prisma/enums";
 import { writeBackup } from "@/lib/backups";
 import { currentSummary, importExport, parseExport, summarizeExport } from "@/lib/data-import";
-import { freezeSentApplications } from "@/lib/frozen-copy";
+import { freezeSentApplications, keepSentLinksAsAddresses } from "@/lib/frozen-copy";
 import { IMPORT_MAX_BYTES, IMPORT_TOO_BIG } from "@/lib/import-limits";
 import { cancelJob } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
@@ -27,7 +27,7 @@ export const POST = route(async (request) => {
   const incoming = summarizeExport(parsed.data);
 
   if (request.nextUrl.searchParams.get("preview") === "1") {
-    return NextResponse.json({ incoming, current: await currentSummary(prisma), exportedAt: parsed.data.exportedAt });
+    return NextResponse.json({ incoming, current: await currentSummary(prisma), exportedAt: parsed.data.exportedAt, pagesLive: await prisma.publicPage.count({ where: { publishedAt: { not: null } } }) });
   }
 
   // Work in progress would write into data that's about to be replaced.
@@ -38,6 +38,8 @@ export const POST = route(async (request) => {
   await importExport(prisma, parsed.data);
   // A file from before 1.12 has no copies of what its sent applications were sent with (#299).
   await freezeSentApplications();
+  // And one from before 1.16 has resumes that were sent with their links as addresses (E36-2).
+  await keepSentLinksAsAddresses();
   revalidatePath("/", "layout");
   return NextResponse.json({ incoming, backup });
 });

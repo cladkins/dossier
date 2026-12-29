@@ -32,8 +32,8 @@ const authentik = (username: string, name = username) => ({
 const sam = authentik("sam", "Sam Doe");
 const samTenant = tenantForSubject("authentik", "uid-sam");
 
-function request(path: string, init: { headers?: Record<string, string> } = {}) {
-  return new NextRequest(`http://localhost:3000${path}`, { headers: new Headers(init.headers) });
+function request(path: string, init: { headers?: Record<string, string>; method?: string } = {}) {
+  return new NextRequest(`http://localhost:3000${path}`, { headers: new Headers(init.headers), method: init.method });
 }
 
 beforeEach(() => vi.mocked(ensureTenant).mockClear());
@@ -146,6 +146,28 @@ describe("proxy", () => {
     expect(getRedirectUrl(await proxy(request("/oauth/authorize?client_id=x")))).toBe("http://localhost:3000/login");
     expect(passedTenant(await proxy(request("/oauth/authorize?client_id=x", { headers: sam })))).toBe(samTenant);
     expect((await proxy(request("/api/mcpx"))).status).toBe(401);
+  });
+
+  it("opens public pages and their photos to anyone, to read, with a policy of their own (1.17)", async () => {
+    for (const path of ["/p/jane-doe", "/p/jane-doe/token", "/p/jane-doe/photo?v=1"]) {
+      const response = await proxy(request(path));
+      expect(response.headers.get("x-middleware-next"), path).toBe("1");
+      expect(response.headers.get("content-security-policy"), path).toContain("default-src 'none'");
+      expect(response.headers.get("content-security-policy"), path).toContain("frame-ancestors 'none'");
+      expect((await proxy(request(path, { method: "HEAD" }))).headers.get("x-middleware-next"), path).toBe("1");
+      expect(getRedirectUrl(await proxy(request(path, { method: "POST" }))), path).toContain("/login");
+    }
+    // Nothing that only starts the same.
+    for (const path of ["/p", "/p/", "/profile", "/print/base", "/public-page", "/page-preview/first"]) {
+      expect(getRedirectUrl(await proxy(request(path))), path).toContain("/login");
+    }
+  });
+
+  it("lets Dossier's own screen frame a public page's preview, and nothing else (1.17)", async () => {
+    const preview = await proxy(request("/page-preview/first", { headers: sam }));
+    expect(preview.headers.get("content-security-policy")).toContain("frame-ancestors 'self'");
+    expect(preview.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect((await proxy(request("/public-page", { headers: sam }))).headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   });
 
   it("answers API requests without a user with 401 JSON instead of a redirect", async () => {

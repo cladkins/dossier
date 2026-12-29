@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { UsageEntry } from "@/lib/usage";
 
 import { AiError } from "./errors";
+import { EMPTY_TEST_ANSWER } from "./provider";
 import { AnthropicProvider, ANTHROPIC_FALLBACK_MODELS } from "./providers/anthropic";
 import { LMSTUDIO_UNREACHABLE, LmStudioProvider } from "./providers/lmstudio";
 import { LocalProvider } from "./providers/local";
@@ -29,8 +30,8 @@ async function failure(promise: Promise<unknown>): Promise<AiError> {
 }
 
 const ollamaChat = (content: string) => json({ model: "qwen2.5:3b", message: { role: "assistant", content }, done: true });
-const openaiChat = (content: string) =>
-  json({ id: "c1", object: "chat.completion", created: 0, model: "gpt", choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] });
+const openaiChat = (content: string, finish_reason = "stop") =>
+  json({ id: "c1", object: "chat.completion", created: 0, model: "gpt", choices: [{ index: 0, message: { role: "assistant", content }, finish_reason }] });
 const thinkingChat = (content: string, finish_reason = "stop") =>
   json({
     id: "c1",
@@ -83,6 +84,13 @@ describe("OllamaProvider", () => {
     expect(requests[0].body).toMatchObject({ format: { type: "object", required: ["name", "years"] } });
   });
 
+  it("asks again with more room when a model that thinks anyway used it all up, so its connection test passes", async () => {
+    const cutOff = json({ model: "gpt-oss:20b", message: { role: "assistant", content: "" }, done: true, done_reason: "length" });
+    const requests = stubFetch(({ body }) => ((body as { options: { num_predict: number } }).options.num_predict > 16 ? ollamaChat("OK") : cutOff));
+    await expect(new OllamaProvider("http://ollama:11434", "gpt-oss:20b", 60_000).test()).resolves.toMatchObject({ model: "gpt-oss:20b" });
+    expect(requests.map(({ body }) => (body as { options: { num_predict: number } }).options.num_predict)).toEqual([16, 16 + 4096]);
+  });
+
   it("lists installed models", async () => {
     stubFetch(() => json({ models: [{ name: "qwen2.5:3b" }, { name: "llama3.1:8b" }] }));
     expect(await new OllamaProvider("http://ollama:11434", null, 60_000).listModels()).toEqual(["llama3.1:8b", "qwen2.5:3b"]);
@@ -110,6 +118,143 @@ describe("OpenAICompatibleProvider", () => {
     const provider = new OpenAICompatibleProvider("OPENAI", "https://api.example.com/v1", "sk-test", "gpt-x", 60_000);
     expect(await provider.complete({ ...ask, schema: Person, schemaName: "person" })).toEqual({ name: "Jane", years: 9 });
     expect(requests[0].body).toMatchObject({ response_format: { type: "json_schema", json_schema: { name: "person", strict: true } } });
+  });
+
+  describe("Thinking: Off (E37-7, public issue 181)", () => {
+    // Each its own address: what a server refuses is remembered per address and model.
+    const thinkingOff = (host: string, kind: "OPENAI" | "LOCAL" = "OPENAI") => new OpenAICompatibleProvider(kind, `https://${host}/v1`, kind === "OPENAI" ? "sk" : null, "thinker", 60_000, undefined, "off");
+    const instructions = (body: unknown) => {
+      const sent = body as Record<string, unknown>;
+      return Object.fromEntries(["reasoning_effort", "chat_template_kwargs", "thinking"].filter((name) => name in sent).map((name) => [name, sent[name]]));
+    };
+
+    it("tells the server not to think, in each form a server may understand", async () => {
+      const requests = stubFetch(() => openaiChat("Hello!"));
+      expect(await thinkingOff("lenient.example").complete(ask)).toBe("Hello!");
+      expect(instructions(requests[0].body)).toEqual({ reasoning_effort: "none", chat_template_kwargs: { enable_thinking: false }, thinking: { type: "disabled" } });
+      // A local model that speaks the OpenAI API gets the same.
+      expect(await thinkingOff("llama.example", "LOCAL").complete(ask)).toBe("Hello!");
+      expect(instructions(requests[1].body)).toHaveProperty("chat_template_kwargs");
+    });
+
+    it("sends none of them while it's Automatic, as before", async () => {
+      const requests = stubFetch(() => openaiChat("Hello!"));
+      await new OpenAICompatibleProvider("OPENAI", "https://auto.example/v1", "sk", "thinker", 60_000).complete(ask);
+      await new OpenAICompatibleProvider("OPENAI", "https://auto.example/v1", "sk", "thinker", 60_000, undefined, "auto").complete(ask);
+      for (const request of requests) expect(instructions(request.body)).toEqual({});
+    });
+
+    it("drops an instruction the server refuses by name, keeps the others, and remembers", async () => {
+      const requests = stubFetch(({ body }) => {
+        const sent = body as Record<string, unknown>;
+        if ("chat_template_kwargs" in sent) return json({ error: { message: "Unrecognized request argument supplied: chat_template_kwargs" } }, { status: 400 });
+        if ("thinking" in sent) return json({ error: { message: "Unknown parameter: 'thinking'." } }, { status: 400 });
+        return openaiChat("Hello!");
+      });
+      const provider = thinkingOff("strict.example");
+      expect(await provider.complete(ask)).toBe("Hello!");
+      expect(instructions(requests.at(-1)!.body)).toEqual({ reasoning_effort: "none" });
+      // Two refusals the first time, none the second.
+      expect(requests).toHaveLength(3);
+      expect(await provider.complete(ask)).toBe("Hello!");
+      expect(requests).toHaveLength(4);
+      expect(instructions(requests[3].body)).toEqual({ reasoning_effort: "none" });
+    });
+
+    it("drops the effort when the server doesn't take that value", async () => {
+      const requests = stubFetch(({ body }) =>
+        "reasoning_effort" in (body as object) ? json({ error: { message: "Unsupported value: 'reasoning_effort' does not support 'none' with this model." } }, { status: 400 }) : openaiChat("Hello!"),
+      );
+      expect(await thinkingOff("effort.example").complete(ask)).toBe("Hello!");
+      expect(instructions(requests.at(-1)!.body)).toEqual({ chat_template_kwargs: { enable_thinking: false }, thinking: { type: "disabled" } });
+    });
+
+    it("asks once without any of them when the server refuses in words it doesn't know, and from then on", async () => {
+      const requests = stubFetch(({ body }) => (Object.keys(instructions(body)).length > 0 ? json({ error: { message: "Extra inputs are not permitted" } }, { status: 422 }) : openaiChat("Hello!")));
+      const provider = thinkingOff("pydantic.example");
+      expect(await provider.complete(ask)).toBe("Hello!");
+      expect(requests).toHaveLength(2);
+      expect(instructions(requests[1].body)).toEqual({});
+      await provider.complete(ask);
+      expect(requests).toHaveLength(3);
+      expect(instructions(requests[2].body)).toEqual({});
+    });
+
+    it("keeps its instructions when a refusal is about something else: the retry fails the same way, and nothing is forgotten", async () => {
+      let refuse = true;
+      const requests = stubFetch(() => (refuse ? json({ error: { message: "The request is malformed." } }, { status: 400 }) : openaiChat("Hello!")));
+      const provider = thinkingOff("broken.example");
+      await expect(provider.complete(ask)).rejects.toMatchObject({ kind: "provider" });
+      // Once with, once without.
+      expect(requests).toHaveLength(2);
+      refuse = false;
+      expect(await provider.complete(ask)).toBe("Hello!");
+      expect(instructions(requests[2].body)).toEqual({ reasoning_effort: "none", chat_template_kwargs: { enable_thinking: false }, thinking: { type: "disabled" } });
+    });
+
+    it("doesn't ask again for an input that's too long", async () => {
+      const requests = stubFetch(() => json({ error: { message: "This model's maximum context length is 8192 tokens." } }, { status: 400 }));
+      await expect(thinkingOff("long.example").complete(ask)).rejects.toMatchObject({ kind: "too-long" });
+      expect(requests).toHaveLength(1);
+    });
+
+    // Gemini's OpenAI-compatible API, word for word: it knows neither of the other two, and Gemini 4 models can't
+    // stop thinking. Without an effort they think their most (HIGH), so "low" is as close to Off as they come.
+    const gemini = ({ body }: { body: unknown }) => {
+      const sent = body as Record<string, unknown>;
+      const unknown = ["chat_template_kwargs", "thinking"].filter((name) => name in sent);
+      if (unknown.length > 0) {
+        const message = unknown.map((name) => `Invalid JSON payload received. Unknown name "${name}": Cannot find field.`).join("\n");
+        return json([{ error: { code: 400, message, status: "INVALID_ARGUMENT" } }], { status: 400 });
+      }
+      if (sent.reasoning_effort === "none" || sent.reasoning_effort === "minimal") {
+        return json([{ error: { code: 400, message: "Thinking level MINIMAL is not supported for this model. Please retry with other thinking level.", status: "INVALID_ARGUMENT" } }], { status: 400 });
+      }
+      return openaiChat("OK");
+    };
+
+    it("asks a model that can't stop thinking for its least, not its default, and remembers it", async () => {
+      const requests = stubFetch(gemini);
+      const provider = thinkingOff("gemini.example");
+      expect(await provider.complete(ask)).toBe("OK");
+      // Both unknown names in one refusal, then the level: two refusals, not three.
+      expect(requests.map(({ body }) => instructions(body))).toEqual([
+        { reasoning_effort: "none", chat_template_kwargs: { enable_thinking: false }, thinking: { type: "disabled" } },
+        { reasoning_effort: "none" },
+        { reasoning_effort: "low" },
+      ]);
+      expect(await provider.complete(ask)).toBe("OK");
+      expect(requests).toHaveLength(4);
+      expect(instructions(requests[3].body)).toEqual({ reasoning_effort: "low" });
+    });
+
+    it("asks for low when the server says the model doesn't take none, in OpenAI's words", async () => {
+      const requests = stubFetch(({ body }) =>
+        (body as Record<string, unknown>).reasoning_effort === "none"
+          ? json({ error: { message: "Unsupported value: 'reasoning_effort' does not support 'none' with this model. Supported values are: 'low', 'medium', and 'high'." } }, { status: 400 })
+          : openaiChat("Hello!"),
+      );
+      expect(await thinkingOff("low-floor.example").complete(ask)).toBe("Hello!");
+      expect(requests.map(({ body }) => (body as Record<string, unknown>).reasoning_effort)).toEqual(["none", "low"]);
+    });
+
+    it("leaves the effort out, as before, when the model takes no effort at all", async () => {
+      const requests = stubFetch(({ body }) =>
+        "reasoning_effort" in (body as object) ? json({ error: { message: "Unrecognized request argument supplied: reasoning_effort" } }, { status: 400 }) : openaiChat("Hello!"),
+      );
+      expect(await thinkingOff("no-effort.example").complete(ask)).toBe("Hello!");
+      expect(requests).toHaveLength(2);
+      expect(instructions(requests[1].body)).not.toHaveProperty("reasoning_effort");
+    });
+
+    it("says in the connection test what became of Off", async () => {
+      stubFetch(gemini);
+      expect(await thinkingOff("gemini-test.example").test()).toMatchObject({ model: "thinker", thinking: "lowest" });
+      stubFetch(({ body }) => (Object.keys(instructions(body)).length > 0 ? json({ error: { message: "Extra inputs are not permitted" } }, { status: 422 }) : openaiChat("OK")));
+      expect(await thinkingOff("pydantic-test.example").test()).toMatchObject({ thinking: "unsent" });
+      stubFetch(() => openaiChat("OK"));
+      expect(await thinkingOff("lenient-test.example").test()).not.toHaveProperty("thinking");
+    });
   });
 
   it("drops what a model refuses, once, and remembers it", async () => {
@@ -256,6 +401,39 @@ describe("OpenAICompatibleProvider", () => {
     const provider = new OpenAICompatibleProvider("OPENAI", "https://never-room.example/v1", "sk", "gpt-6-luna", 60_000);
     expect(await failure(provider.complete(ask))).toMatchObject({ kind: "cut-off" });
     expect(requests.map(({ body }) => (body as { max_tokens: number }).max_tokens)).toEqual([4096, 4096 + 12_000]);
+  });
+
+  it("leaves room for thinking when an answer comes back cut off with nothing in it, though the server doesn't say it thought", async () => {
+    const requests = stubFetch(({ body }) => ((body as { max_tokens: number }).max_tokens > 16 ? openaiChat("OK") : openaiChat("", "length")));
+    const provider = new OpenAICompatibleProvider("OPENAI", "https://quiet-thinker.example/v1", "sk", "gemini-4", 60_000);
+    await expect(provider.test()).resolves.toMatchObject({ model: "gemini-4" });
+    expect(requests.map(({ body }) => (body as { max_tokens: number }).max_tokens)).toEqual([16, 16 + 12_000]);
+  });
+
+  // A whole profile asks for 16,000 tokens (public issue 196), which not every server has.
+  it.each([
+    ["OpenAI", "max_tokens is too large: 16000. This model supports at most 4096 completion tokens, whereas you provided 16000."],
+    ["Groq", "`max_tokens` must be less than or equal to `8192`, the maximum value for `max_tokens` is less than the `context_window` for this model"],
+    ["DeepSeek", "Invalid max_tokens value, the valid range of max_tokens is [1, 8192]"],
+    ["vLLM", "This model's maximum context length is 8192 tokens. However, you requested 17000 tokens (1000 in the messages, 16000 in the completion)."],
+  ])("asks with the usual room when the server has less than a task wants, in %s's words", async (name, message) => {
+    const requests = stubFetch(({ body }) => ((body as { max_tokens: number }).max_tokens > 4096 ? json({ error: { message } }, { status: 400 }) : openaiChat("Hello!")));
+    const provider = new OpenAICompatibleProvider("OPENAI", `https://${name.toLowerCase()}-room.example/v1`, "sk", "small", 60_000);
+    expect(await provider.complete({ ...ask, maxTokens: 16_000 })).toBe("Hello!");
+    expect(requests.map(({ body }) => (body as { max_tokens: number }).max_tokens)).toEqual([16_000, 4096]);
+  });
+
+  it("says a prompt is too long when the usual room doesn't fit either", async () => {
+    const requests = stubFetch(() => json({ error: { message: "This model's maximum context length is 8192 tokens. However, you requested 40000 tokens." } }, { status: 400 }));
+    const provider = new OpenAICompatibleProvider("OPENAI", "https://tiny.example/v1", "sk", "small", 60_000);
+    expect(await failure(provider.complete({ ...ask, maxTokens: 16_000 }))).toMatchObject({ kind: "too-long" });
+    expect(requests).toHaveLength(2);
+  });
+
+  it("fails the connection test when the answer has nothing in it", async () => {
+    stubFetch(() => openaiChat(""));
+    const error = await failure(new OpenAICompatibleProvider("OPENAI", "https://empty.example/v1", "sk", "gpt-x", 60_000).test());
+    expect(error).toMatchObject({ kind: "invalid-output", message: EMPTY_TEST_ANSWER });
   });
 
   it("keeps the usual budget for a model whose thinking leaves room for the answer", async () => {
@@ -572,7 +750,28 @@ describe("LmStudioProvider", () => {
     const requests = stubFetch(({ url }) => (url.pathname === "/api/v1/models" ? json({ models }) : thinkingChat("", "length")));
     expect(await failure(make("thinker").complete({ ...ask, schema: Person }))).toMatchObject({ kind: "cut-off" });
     const chats = requests.filter((request) => request.url.pathname === "/v1/chat/completions");
-    expect(chats.map((request) => (request.body as { max_tokens: number }).max_tokens)).toEqual([8192]);
+    expect(chats.map((request) => (request.body as { max_tokens: number }).max_tokens)).toEqual([8192, 4096]);
+  });
+
+  it("asks once more without thinking when the thinking left the answer no room (public #182)", async () => {
+    const models = [llm("thinker", 131_072, [{ id: "thinker", config: { context_length: 16_384 } }])];
+    const requests = stubFetch(({ url, body }) =>
+      url.pathname === "/api/v1/models"
+        ? json({ models })
+        : (body as { reasoning_effort?: string }).reasoning_effort === "none"
+          ? openaiChat('{"name":"Jane","years":9}')
+          : thinkingChat("", "length"),
+    );
+    expect(await make("thinker").complete({ ...ask, schema: Person })).toEqual({ name: "Jane", years: 9 });
+    const chats = requests.filter((request) => request.url.pathname === "/v1/chat/completions").map((request) => request.body);
+    expect(chats).toEqual([expect.not.objectContaining({ reasoning_effort: expect.anything() }), expect.objectContaining({ reasoning_effort: "none", max_tokens: 4096 })]);
+  });
+
+  it("doesn't ask again when an answer without thinking was cut off", async () => {
+    const models = [llm("plain", 131_072, [{ id: "plain", config: { context_length: 16_384 } }])];
+    const requests = stubFetch(({ url }) => (url.pathname === "/api/v1/models" ? json({ models }) : openaiChat("{", "length")));
+    expect(await failure(make("plain").complete({ ...ask, schema: Person }))).toMatchObject({ kind: "cut-off" });
+    expect(requests.filter((request) => request.url.pathname === "/v1/chat/completions")).toHaveLength(1);
   });
 
   it("lists chat models only, and sends the token to both APIs", async () => {

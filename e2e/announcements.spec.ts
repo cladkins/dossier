@@ -33,8 +33,12 @@ async function storedFeed(): Promise<Feed | null> {
 /** Loads a page, which asks the backend, and waits until its answer is kept. */
 async function publish(page: Page, ...notices: Notice[]) {
   await fakeAnnouncements(notices);
-  await page.goto("/");
-  await expect.poll(async () => (await storedFeed())?.items.map(({ id }) => id) ?? null).toEqual(notices.map(({ id }) => id));
+  await expect(async () => {
+    // The page of the test before, refreshed by its last Dismiss, may have asked after its notices were cleared.
+    await makeDue();
+    await page.goto("/");
+    await expect.poll(async () => (await storedFeed())?.items.map(({ id }) => id) ?? null, { timeout: 5_000 }).toEqual(notices.map(({ id }) => id));
+  }).toPass({ timeout: 20_000 });
 }
 
 /** Makes the next page load ask again, keeping what's stored. */

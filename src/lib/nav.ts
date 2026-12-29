@@ -1,4 +1,4 @@
-import { Bot, BriefcaseBusiness, FileText, Gauge, House, Inbox, Rocket, Search, Settings, UserRound, type LucideIcon } from "lucide-react";
+import { Bot, BriefcaseBusiness, FileText, Gauge, Globe, House, Inbox, Rocket, Search, Settings, UserRound, type LucideIcon } from "lucide-react";
 
 // The app's sections, shared by the sidebar and the page bar so they always agree.
 
@@ -43,11 +43,12 @@ export const NAV: { label?: string; items: NavItem[]; profiles?: true }[] = [
   },
   {
     label: "Your profiles",
-    // The sidebar lists each profile here (E27-5); these two are the rail's icons and the page bar's sections.
+    // The sidebar lists each profile here (E27-5); these are the rail's icons and the page bar's sections.
     profiles: true,
     items: [
       { href: "/profile", label: "Profile", icon: UserRound },
       { href: "/resume", label: "Base resume", icon: FileText },
+      { href: "/public-page", label: "Public page", icon: Globe },
     ],
   },
   {

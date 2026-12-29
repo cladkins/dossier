@@ -7,6 +7,7 @@ import type { TokenCount, UsageSink, UsageTask } from "@/lib/usage";
 import { withoutNul } from "@/lib/without-nul";
 
 import { AiError, toAiError } from "./errors";
+import type { ThinkingOutcome } from "./provider-options";
 
 // One interface for every AI provider (E6-1): a local model through Ollama or
 // llama.cpp, LM Studio, any OpenAI-compatible server, Anthropic or Mistral.
@@ -47,9 +48,15 @@ export interface AIProvider {
   complete<T>(request: JsonCompletionRequest<T>): Promise<T>;
   /** Models the server offers, for the model select in Settings (E6-3). */
   listModels(signal?: AbortSignal): Promise<string[]>;
-  /** Sends a tiny prompt and reports how long the answer took (SET-2). */
-  test(signal?: AbortSignal): Promise<{ model: string; latencyMs: number }>;
+  /** Sends a tiny prompt and reports how long the answer took (SET-2), and what became of Thinking: Off when it isn't simply off. */
+  test(signal?: AbortSignal): Promise<TestResult>;
 }
+
+export type TestResult = { model: string; latencyMs: number; thinking?: ThinkingOutcome };
+
+/** A connection test that got an answer with nothing in it: the server works, but no task would get an answer either. */
+export const EMPTY_TEST_ANSWER =
+  "The model answered with nothing. Its thinking may be using up the room for the answer: try Thinking: Off, or another model.";
 
 /** What a provider implementation gets for one call. */
 export type ChatCall = {
@@ -70,8 +77,8 @@ export type ChatCall = {
   used: (tokens: TokenCount) => void;
 };
 
-/** What one chat call got back; `cutOff` when the model hit its token limit mid-answer. */
-export type ChatAnswer = { text: string; cutOff: boolean };
+/** What one chat call got back; `cutOff` when the model hit its token limit mid-answer, `thought` when the server says the model thought first. */
+export type ChatAnswer = { text: string; cutOff: boolean; thought?: boolean };
 
 /** SET-3 creativity as a sampling temperature. */
 const TEMPERATURES: Record<Creativity, number> = {
@@ -80,7 +87,8 @@ const TEMPERATURES: Record<Creativity, number> = {
   EXPRESSIVE: 0.9,
 };
 
-const DEFAULT_MAX_TOKENS = 4096;
+/** The room an answer gets unless its task asks for more. */
+export const DEFAULT_MAX_TOKENS = 4096;
 
 /**
  * Shared behaviour: timeouts, cancellation, error mapping, JSON validation.
@@ -159,17 +167,27 @@ export abstract class BaseProvider implements AIProvider {
     return this.guard(this.model ?? "", signal, (combined) => this.fetchModels(combined));
   }
 
-  async test(signal?: AbortSignal): Promise<{ model: string; latencyMs: number }> {
+  async test(signal?: AbortSignal): Promise<TestResult> {
     const model = this.requireModel();
     const started = performance.now();
-    await this.complete({
+    const answer = await this.complete({
       task: "connection-check",
       system: "You are a connection check. Answer with the single word OK.",
       messages: [{ role: "user", content: "Are you there?" }],
       maxTokens: 16,
       signal,
     });
-    return { model, latencyMs: Math.round(performance.now() - started) };
+    const latencyMs = Math.round(performance.now() - started);
+    // A reply with no answer in it isn't a working connection: every task would get the same.
+    if (!answer.trim()) throw new AiError("invalid-output", EMPTY_TEST_ANSWER);
+    const thinking = this.thinkingOutcome(model);
+    return { model, latencyMs, ...(thinking ? { thinking } : {}) };
+  }
+
+  /** What became of Thinking: Off with `model`, for a provider that may not manage it; nothing by default. */
+  protected thinkingOutcome(model: string): ThinkingOutcome | undefined {
+    void model;
+    return undefined;
   }
 
   private requireModel(): string {

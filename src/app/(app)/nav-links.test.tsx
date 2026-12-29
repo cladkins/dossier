@@ -37,6 +37,7 @@ describe("NavLinks", () => {
       "Agent",
       "Profile",
       "Base resume",
+      "Public page",
       "Usage",
       "Settings",
     ]);

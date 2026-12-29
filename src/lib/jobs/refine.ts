@@ -5,9 +5,10 @@ import { z } from "zod";
 import { ChatRole, DocumentKind, VersionCause } from "@/generated/prisma/enums";
 import { getAiProvider } from "@/lib/ai";
 import { loadTaskOptions } from "@/lib/ai/task-options";
-import { answerQuestion, refineChat, type ChatTurn } from "@/lib/ai/tasks";
+import { answerForm, answerQuestion, refineChat, type ChatTurn } from "@/lib/ai/tasks";
 import { extractedOf, matchSchema, servesAfterEdit, unitsSchema, type Unit, type UnitEdit } from "@/lib/application-data";
 import { updateDocuments } from "@/lib/document-units";
+import { formAnswersSchema, withFormAnswers } from "@/lib/form-answers";
 import { withoutPrivateParts } from "@/lib/letter-frame";
 import { prisma } from "@/lib/prisma";
 import { profileOfApplication } from "@/lib/frozen-copy";
@@ -24,6 +25,12 @@ const unitRef = z.object({ document: z.enum(DocumentKind), unitId: z.string().mi
 /** The application's match, or null when it has none or it doesn't read. */
 const readMatch = (value: unknown) => {
   const parsed = matchSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+};
+
+/** A message's answers for a form, or null when it has none. */
+const readAnswers = (value: unknown) => {
+  const parsed = formAnswersSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 };
 
@@ -47,8 +54,11 @@ export const refineJob = defineJob({
     target: unitRef.nullable(),
     /** The document on screen. */
     viewing: z.enum(DocumentKind).nullable(),
-    /** Change asks for a change; Ask only answers, from the profile, the posting and the facts (E30-10, AP5). Change unless said. */
-    mode: z.enum(["change", "ask"]).optional(),
+    /**
+     * Change asks for a change; Ask only answers, from the profile, the posting and the facts (E30-10, AP5), and Answer a
+     * form answers a form's questions as the candidate, to paste (public issue 153). Change unless said.
+     */
+    mode: z.enum(["change", "ask", "form"]).optional(),
   }),
   result: z.object({
     /** The AI's reply. */
@@ -75,7 +85,7 @@ export const refineJob = defineJob({
     const history: ChatTurn[] = application.messages.slice(0, index < 0 ? undefined : index).map((message) =>
       message.role === ChatRole.USER
         ? { role: "user", text: message.targetUnit ? `About ${message.targetUnit}: ${message.text}` : message.text }
-        : { role: "assistant", text: message.text },
+        : { role: "assistant", text: withFormAnswers(message.text, readAnswers(message.answers)) },
     );
     const targetUnit = target && unitsOf(target.document).find((unit) => unit.id === target.unitId);
 
@@ -89,6 +99,18 @@ export const refineJob = defineJob({
         { ...options, language: application.language || options.language, signal },
       );
       const reply = await prisma.chatMessage.create({ data: { applicationId, role: ChatRole.AI, text: data, writtenWith: promptVersion }, select: { id: true } });
+      return { messageId: reply.id, edited: [] };
+    }
+    if (mode === "form") {
+      const { data, promptVersion } = await answerForm(
+        provider,
+        { questions: request, history, profile, extracted: extractedOf(application), facts, posting: application.postingText },
+        { ...options, language: application.language || options.language, signal },
+      );
+      const reply = await prisma.chatMessage.create({
+        data: { applicationId, role: ChatRole.AI, text: data.reply, ...(data.answers.length > 0 ? { answers: data.answers } : {}), writtenWith: promptVersion },
+        select: { id: true },
+      });
       return { messageId: reply.id, edited: [] };
     }
     const { data, promptVersion } = await refineChat(
@@ -149,7 +171,7 @@ export const refineJob = defineJob({
         select: { id: true },
       });
       return { messageId: reply.id, edited: applied.map(({ document, unitId }) => ({ document, unitId })) };
-    }, { version: { cause: VersionCause.REFINED, detail: request } });
+    }, { version: { cause: VersionCause.REFINED, detail: request, writtenWith: promptVersion } });
   },
 });
 
