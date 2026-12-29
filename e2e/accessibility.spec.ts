@@ -45,6 +45,7 @@ const SCREENS = [
   "/profile?section=facts",
   "/profile/import",
   "/resume",
+  "/public-page",
   "/jobs",
   "/jobs?show=new",
   "/jobs?show=saved",
@@ -61,6 +62,7 @@ const SCREENS = [
   "/settings?section=scoring",
   "/settings?section=agent",
   "/settings?section=documents",
+  "/settings?section=prompts",
   "/settings?section=google",
   "/settings?section=data",
   "/settings?section=about",
@@ -127,6 +129,44 @@ test("axe: Jump to, open with results (E27-6)", async ({ page, context, baseURL 
     await expect(page.getByRole("option").first()).toBeVisible();
     await expectAccessible(page);
   }
+});
+
+test("axe: the public page's Look and Sharing, and the page itself in every design, light and dark (1.17)", async ({ page, browser }) => {
+  await page.goto("/public-page");
+  await page.getByRole("checkbox", { name: /^Email/ }).check();
+  await page.getByRole("button", { name: "Choose entries in Experience" }).click();
+  await expectAccessible(page);
+  await page.getByRole("tab", { name: "Sharing" }).click();
+  await page.getByRole("radio", { name: /^Only private links/ }).click();
+  await page.getByLabel("Who it's for").fill("Northwind");
+  await page.getByRole("button", { name: "Make a link" }).click();
+  await expect(page.getByRole("button", { name: "Copy the link for Northwind" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("radio", { name: /^Anyone with the link/ }).click();
+  await page.getByRole("tab", { name: "Look" }).click();
+  await page.getByRole("radio", { name: "The visitor's" }).click();
+  await page.getByText("What you can style").click();
+  await expectAccessible(page);
+
+  const visitor = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage();
+  const seen = async (check: string) => {
+    await page.getByRole("button", { name: /^Publish( changes)?$/ }).click();
+    await expect(page.getByRole("button", { name: "Published", exact: true })).toBeVisible();
+    await visitor.goto((await page.getByLabel("The page's address").textContent())!);
+    await expect(visitor.locator(check)).toBeVisible();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await visitor.emulateMedia({ colorScheme });
+      await expectAccessible(visitor);
+    }
+  };
+  for (const design of ["Sidebar", "Banner", "Cards", "Column"]) {
+    await page.getByRole("radio", { name: new RegExp(`^${design}`) }).click();
+    await seen(`.page[data-design="${design.toLowerCase()}"]`);
+  }
+  await page.getByRole("radio", { name: "The resume in its theme" }).click();
+  await seen(".page-sheet");
+  await visitor.goto("/p/nobody");
+  await expectAccessible(visitor);
 });
 
 test.describe("not through Authentik", () => {
@@ -213,6 +253,43 @@ test("axe: open menus and dialogs", async ({ page }) => {
   await expectAccessible(page);
 });
 
+test("axe: Positions' Add a position dialog (E40-2)", async ({ page }) => {
+  await page.goto("/jobs");
+  await page.getByRole("button", { name: "Add a position" }).click();
+  await expect(page.getByRole("dialog", { name: "Add a position" })).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("axe: New application's Just track it form, sent and not sent yet (E40-1)", async ({ page }) => {
+  await page.goto("/new?fresh=1");
+  await page.getByRole("button", { name: "Just track it" }).click();
+  const form = page.getByRole("form", { name: "Just track it" });
+  await expect(form.getByLabel("Apply by")).toBeVisible();
+  await expectAccessible(page);
+  await form.getByLabel("Where it stands").selectOption("Sent");
+  await expect(form.getByLabel("Sent on")).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("axe: a prompt opened in Settings, changed, and its Restore default question (E39-3)", async ({ page }) => {
+  await page.goto("/settings?section=prompts");
+  const letter = page.locator("details").filter({ has: page.locator("summary").getByText("The cover letter", { exact: true }) });
+  await letter.locator("summary").click();
+  await expect(letter.getByRole("group", { name: "The fixed part of The cover letter" })).toBeVisible();
+  await expectAccessible(page);
+
+  await letter.getByRole("textbox", { name: "How to write it" }).fill("Two short paragraphs.");
+  await letter.getByRole("button", { name: "Save" }).click();
+  await expect(letter.locator("summary")).toContainText("Changed");
+  await expectAccessible(page);
+
+  await letter.getByRole("button", { name: "Restore default" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("alertdialog").getByRole("button", { name: "Restore default" }).click();
+  await expect(letter.locator("summary")).not.toContainText("Changed");
+});
+
 test("axe: a resume's sections (#297, #298)", async ({ page }) => {
   await page.goto("/resume?panel=sections");
   await expect(page.getByRole("button", { name: "Remove Experience" })).toBeVisible();
@@ -234,6 +311,39 @@ test("axe: a resume's sections (#297, #298)", async ({ page }) => {
   await page.getByRole("button", { name: "Add section" }).click();
   await expect(page).toHaveURL(/section=custom/);
   await page.getByRole("button", { name: "+ Add an item" }).click();
+  await expectAccessible(page);
+});
+
+test("axe: a tailored resume's header and title line forms (E36-5)", async ({ page }) => {
+  await page.goto(application);
+  const resume = page.getByRole("article", { name: "Resume" });
+  const header = resume.getByRole("group", { name: "Name and headline" });
+  await header.hover();
+  await header.getByRole("button", { name: "Edit" }).click();
+  await expect(page.getByRole("form", { name: "Name and contact details" })).toBeVisible();
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+
+  const role = resume.locator('[data-unit^="experience:"]').first();
+  await role.hover();
+  await role.getByRole("button", { name: "Details" }).click();
+  await expect(page.getByRole("form")).toBeVisible();
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  // Closing gives focus back to the button that opened the form: wait for that before going on by keyboard.
+  await expect(page.getByRole("form")).toHaveCount(0);
+  await expect(role.getByRole("button", { name: "Details" })).toBeFocused();
+
+  // A new entry, by keyboard, and a section of the resume's own (E36-7).
+  await resume.getByRole("button", { name: "Add to Experience" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("form", { name: "Add to Experience" })).toBeVisible();
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("form")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Sections/ }).click();
+  await page.getByRole("button", { name: "A section of its own" }).click();
+  await expect(page.getByRole("form", { name: "A section of its own" })).toBeVisible();
   await expectAccessible(page);
 });
 

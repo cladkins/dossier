@@ -9,11 +9,11 @@ import { POST } from "./route";
 
 vi.mock("@/lib/auth/session", () => ({ getSession: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: { job: { findMany: vi.fn(async () => []) } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { job: { findMany: vi.fn(async () => []) }, publicPage: { count: vi.fn(async () => 1) } } }));
 vi.mock("@/lib/jobs/runner", () => ({ cancelJob: vi.fn() }));
 vi.mock("@/lib/backups", () => ({ writeBackup: vi.fn(async () => "dossier-backup-before-import-2026-09-28-120000.json") }));
 const summary = { applications: 2, roles: 3, skills: 7, themes: 0, notes: 1 };
-vi.mock("@/lib/frozen-copy", () => ({ freezeSentApplications: vi.fn() }));
+vi.mock("@/lib/frozen-copy", () => ({ freezeSentApplications: vi.fn(), keepSentLinksAsAddresses: vi.fn() }));
 vi.mock("@/lib/data-import", () => ({
   parseExport: vi.fn(() => ({ ok: true, data: { exportedAt: new Date("2026-09-27T10:00:00Z") } })),
   summarizeExport: vi.fn(() => summary),
@@ -40,7 +40,7 @@ beforeEach(() => {
 describe("POST /api/import (E10-6)", () => {
   it("says what a file would replace, changing nothing", async () => {
     const response = await post("?preview=1");
-    expect(await response.json()).toEqual({ incoming: summary, current: { ...summary, applications: 9 }, exportedAt: "2026-09-27T10:00:00.000Z" });
+    expect(await response.json()).toEqual({ incoming: summary, current: { ...summary, applications: 9 }, exportedAt: "2026-09-27T10:00:00.000Z", pagesLive: 1 });
     expect(importExport).not.toHaveBeenCalled();
     expect(writeBackup).not.toHaveBeenCalled();
   });

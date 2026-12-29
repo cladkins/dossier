@@ -8,6 +8,7 @@ import type { HistoryEntry } from "@/lib/application-history";
 import { formatShortDate } from "@/lib/dates";
 import { DOCUMENT_LABELS } from "@/lib/file-name";
 
+import { FormAnswers } from "./form-answers";
 import { MessageText } from "./latest-reply";
 
 /** "29 Sep, 14:05", in the browser's time zone, dated as elsewhere in the app. */
@@ -75,7 +76,7 @@ export function HistoryPanel({
         </button>
       </div>
       {entries.length === 0 ? (
-        <p className="px-4 py-4 text-meta text-muted">Nothing yet. Each change the AI makes, and each answer, shows here.</p>
+        <p className="px-4 py-4 text-meta text-muted">Nothing yet. Each change, yours or the AI&apos;s, and each answer, shows here.</p>
       ) : (
         <ol aria-label="Changes" className="flex flex-col overflow-auto">
           {entries.map((entry) => (
@@ -85,12 +86,16 @@ export function HistoryPanel({
                   {entry.kind === "change" ? `${versionsLine(entry)} · ${entry.why}` : "Asked"} · {historyTime(entry.at)}
                 </p>
                 {entry.kind === "change" ? (
-                  <p className="break-words">{entry.text}</p>
+                  <>
+                    <p className="break-words">{entry.text}</p>
+                    {entry.ownGuidance && <p className="text-[12px] text-muted">Written with your own guidance</p>}
+                  </>
                 ) : (
                   <>
-                    <p className="font-medium break-words">{entry.question}</p>
+                    <p className="line-clamp-4 font-medium break-words">{entry.question}</p>
                     <div className="flex flex-col gap-1.5 text-document">
                       <MessageText text={entry.text} />
+                      {entry.answers && <FormAnswers answers={entry.answers} />}
                     </div>
                   </>
                 )}

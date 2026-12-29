@@ -16,7 +16,7 @@ export function createNonce(): string {
  * plain HTTP in a home network keeps working. Development needs eval for
  * React's error overlay.
  */
-export function contentSecurityPolicy(nonce: string, { dev = false, https = false }: { dev?: boolean; https?: boolean } = {}): string {
+export function contentSecurityPolicy(nonce: string, { dev = false, https = false, framedByUs = false }: { dev?: boolean; https?: boolean; /** Shown inside Dossier's own screen: a public page's preview. */ framedByUs?: boolean } = {}): string {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
@@ -27,7 +27,22 @@ export function contentSecurityPolicy(nonce: string, { dev = false, https = fals
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    `frame-ancestors ${framedByUs ? "'self'" : "'none'"}`,
     ...(https ? ["upgrade-insecure-requests"] : []),
   ].join("; ");
+}
+
+/**
+ * A public page's policy (1.17), for its visitors and its preview: the user's
+ * own CSS is on it, or a theme's somebody shared. That CSS can't load
+ * anything from another site, whatever it says (`img-src`, `font-src` and
+ * `style-src` name only this server), so it can't tell anyone who visits. And
+ * nothing on the page can be sent anywhere.
+ */
+export function publicPagePolicy(nonce: string, options: { dev?: boolean; https?: boolean; framedByUs?: boolean } = {}): string {
+  return contentSecurityPolicy(nonce, options)
+    .replace("default-src 'self'", "default-src 'none'")
+    .replace("img-src 'self' blob: data:", "img-src 'self' data:")
+    .replace("base-uri 'self'", "base-uri 'none'")
+    .replace("form-action 'self'", "form-action 'none'");
 }

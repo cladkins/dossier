@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 import { resetData, sql } from "./support";
@@ -21,6 +22,33 @@ test("asks a question, which changes nothing (E30-10)", async ({ page }) => {
   await page.getByRole("textbox", { name: "Ask a question" }).fill("What matters most to them?");
   await page.getByRole("textbox", { name: "Ask a question" }).press("Enter");
   await expect(page.getByRole("log", { name: "Conversation" })).toContainText("They care most about design systems and payments.");
+});
+
+test("answers a form's question to paste, and keeps it in the history (public issue 153)", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(`/applications/${id}?tab=posting`);
+  await page.waitForLoadState("networkidle");
+  const composer = page.getByRole("region", { name: "Composer" });
+  await composer.getByRole("radio", { name: "Answer a form" }).click();
+  await page.getByRole("textbox", { name: "Paste the form's questions" }).fill("Why do you want to work here? (max 300 characters)");
+  await page.getByRole("textbox", { name: "Paste the form's questions" }).press("Enter");
+  const answers = page.getByRole("log", { name: "Conversation" }).getByRole("list", { name: "Answers for the form" });
+  await expect(answers).toContainText("I design calm tools for people who move money.");
+  await expect(answers.getByText("[your notice period]")).toBeVisible();
+  await answers.getByRole("button", { name: /^Copy the answer/ }).click();
+  await expect(page.getByText("Copied the answer. Fill in [your notice period] before you send it.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("I design calm tools for people who move money.\n\nI can start after [your notice period].");
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.filter(({ impact }) => impact === "serious" || impact === "critical")).toEqual([]);
+
+  // No document changed, and it's still there after a reload, then in the history once hidden.
+  expect(await sql(`SELECT count(*)::int AS n FROM "DocumentVersion" v JOIN "Document" d ON d.id = v."documentId" WHERE d."applicationId" = $1 AND v.cause = 'REFINED'`, [id])).toEqual([{ n: 0 }]);
+  await page.reload();
+  await expect(answers).toContainText("I design calm tools");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Hide this answer" }).click();
+  await page.getByRole("button", { name: "1 earlier" }).click();
+  await expect(page.getByRole("list", { name: "Changes" }).getByRole("list", { name: "Answers for the form" })).toContainText("I design calm tools");
 });
 
 test("writes Getting ready for an interview on Prepare, and keeps its ticks (E30-6)", async ({ page }) => {

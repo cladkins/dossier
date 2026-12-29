@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 
+import { useInboxCheck } from "@/components/email/use-inbox-check";
 import { useTrackSave } from "@/components/save-tracker";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
-import { checkInbox, disconnectGoogleAccount, saveGoogleClient, saveGoogleSettings } from "@/lib/google/actions";
+import { disconnectGoogleAccount, saveGoogleClient, saveGoogleSettings } from "@/lib/google/actions";
 import { cn } from "@/lib/cn";
 
 import { SettingsSectionIntro } from "./settings-screen";
@@ -96,7 +97,7 @@ export function GoogleSection({
   const [timeZone, setTimeZone] = useState(initial.workTimeZone ?? "");
   const [calendarId, setCalendarId] = useState(initial.calendarId);
   const [confirming, setConfirming] = useState(false);
-  const [checking, startChecking] = useTransition();
+  const { checking, check } = useInboxCheck();
 
   const change = (next: Partial<GoogleSettings>) => {
     const previous = settings;
@@ -112,12 +113,6 @@ export function GoogleSection({
   const disconnect = async () => {
     if (toastResult(await disconnectGoogleAccount({})).ok) router.refresh();
   };
-
-  const checkNow = () =>
-    startChecking(async () => {
-      toastResult(await checkInbox({}));
-      router.refresh();
-    });
 
   if (connection.status === "not-configured") return <SetupSteps redirectUri={redirectUri} client={client} />;
 
@@ -223,7 +218,7 @@ export function GoogleSection({
                       </option>
                     ))}
                   </Select>
-                  <Button variant="secondary" onClick={checkNow} disabled={checking}>
+                  <Button variant="secondary" onClick={check} disabled={checking}>
                     {checking ? "Checking…" : "Check now"}
                   </Button>
                   <p role="status" className={cn("flex items-center gap-2 pb-2 text-control", connection.syncProblem ? "text-error" : "text-muted")}>

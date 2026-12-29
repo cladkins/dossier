@@ -1,6 +1,7 @@
 import "server-only";
 
-import type { ApplicationStatus, EmailDirection, ReplyKind } from "@/generated/prisma/enums";
+import { JobStatus, type ApplicationStatus, type EmailDirection, type ReplyKind } from "@/generated/prisma/enums";
+import { readEmailJobKey } from "@/lib/jobs/read-email";
 import { prisma } from "@/lib/prisma";
 
 import { worthSuggesting } from "./matching";
@@ -26,6 +27,8 @@ export type EmailView = {
   replyGaps: string[];
   handled: boolean;
   read: boolean;
+  /** The job reading it now ("Read it now"), to follow again after a reload; null when none is. */
+  readingJob: string | null;
   application: { id: string; company: string; role: string; status: ApplicationStatus } | null;
 };
 
@@ -57,7 +60,7 @@ const list = (value: unknown) => {
   return parsed.success ? parsed.data : [];
 };
 
-function view({ handledAt, classifiedWith, application, questions, replyGaps, suggestedStatus, ...row }: Row): EmailView {
+function view({ handledAt, classifiedWith, application, questions, replyGaps, suggestedStatus, ...row }: Row, reading: Map<string, string>): EmailView {
   return {
     ...row,
     // Only while it still moves the application forward: an older reply's
@@ -67,16 +70,38 @@ function view({ handledAt, classifiedWith, application, questions, replyGaps, su
     replyGaps: list(replyGaps),
     handled: handledAt !== null,
     read: classifiedWith !== null,
+    readingJob: reading.get(row.id) ?? null,
     application: application
       ? { id: application.id, company: application.company, role: application.role || application.title, status: application.status }
       : null,
   };
 }
 
+/** The mails among `rows` that a job is reading now, with that job's id. */
+async function readingJobs(rows: { id: string; classifiedWith: string | null }[]): Promise<Map<string, string>> {
+  const unread = rows.filter((row) => row.classifiedWith === null);
+  if (unread.length === 0) return new Map();
+  const jobs = await prisma.job.findMany({
+    where: { key: { in: unread.map((row) => readEmailJobKey(row.id)) }, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, key: true },
+  });
+  // The oldest, as "Read it now" follows that one too.
+  const byKey = new Map<string, string>();
+  for (const job of jobs) if (job.key && !byKey.has(job.key)) byKey.set(job.key, job.id);
+  const reading = new Map<string, string>();
+  for (const row of unread) {
+    const job = byKey.get(readEmailJobKey(row.id));
+    if (job) reading.set(row.id, job);
+  }
+  return reading;
+}
+
 /** An application's mail, oldest first. */
 export async function loadConversation(applicationId: string): Promise<EmailView[]> {
   const rows = await prisma.emailMessage.findMany({ where: { applicationId, dismissedAt: null }, orderBy: { sentAt: "asc" }, select: SELECT });
-  return rows.map(view);
+  const reading = await readingJobs(rows);
+  return rows.map((row) => view(row, reading));
 }
 
 export type Inbox = {
@@ -108,7 +133,8 @@ export async function loadInbox(): Promise<Inbox> {
       select: SELECT,
     }),
   ]);
-  return { waiting: waiting.map(view), unmatched: unmatched.map(view), updates: updates.map(view) };
+  const reading = await readingJobs([...waiting, ...unmatched, ...updates]);
+  return { waiting: waiting.map((row) => view(row, reading)), unmatched: unmatched.map((row) => view(row, reading)), updates: updates.map((row) => view(row, reading)) };
 }
 
 /** How many replies wait for an answer or a link: the sidebar's count. */

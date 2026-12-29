@@ -30,7 +30,12 @@ const OPEN_ROUTES = new Set([
   // has a session. Both answer 404 on a server the desktop app didn't start.
   "src/app/api/desktop/browser-link/route.ts",
   "src/app/api/desktop/browser-sign-in/route.ts",
+  // The photo on a public page (1.17): see OPEN_PAGES.
+  "src/app/p/[slug]/photo/route.ts",
 ]);
+// A profile's public page (1.17) is for people who don't sign in. It opens
+// only what was published, for whoever it was published for (openPage()).
+const OPEN_PAGES = new Set(["src/app/p/[slug]/[[...key]]/page.tsx"]);
 
 const sources = globSync("src/**/*.{ts,tsx}").filter((file) => !/\.test\.tsx?$/.test(file) && !file.startsWith("src/generated/"));
 const read = (file: string) => readFileSync(file, "utf8");
@@ -62,16 +67,29 @@ describe("session checks (E11-5)", () => {
     expect(inline).toEqual([]);
   });
 
-  it("checks the session on every page but the sign-in page", () => {
+  it("checks the session on every page but the sign-in page and public pages", () => {
     // The (app) layout checks for everything inside it; print pages take the renderer's token too.
     expect(read("src/app/(app)/layout.tsx")).toContain("await verifySession()");
     const unchecked = globSync("src/app/**/page.tsx").filter(
       (file) =>
         !file.startsWith("src/app/(app)/") &&
         !file.startsWith("src/app/login/") &&
+        !OPEN_PAGES.has(file) &&
         !/await (verifySession|verifyPrintAccess)\(/.test(read(file)),
     );
     expect(unchecked).toEqual([]);
+  });
+
+  it("gives public pages nothing to read but the published copy (1.17)", () => {
+    const files = globSync("src/app/p/**/*.{ts,tsx}");
+    expect(files).toEqual(expect.arrayContaining([...OPEN_PAGES, "src/app/p/[slug]/photo/route.ts"]));
+    for (const file of files) {
+      const source = read(file);
+      // No database of their own, and of the module that has one, only what checks who may open the page.
+      expect(source, file).not.toMatch(/@\/lib\/(prisma|profile-data|profiles|settings-data)"/);
+      const loaded = [...source.matchAll(/import \{([^}]*)\} from "@\/lib\/public-page\/data"/g)].flatMap(([, names]) => names.split(",").map((name) => name.trim()));
+      expect(loaded.filter((name) => !["openPage", "openPagePhoto"].includes(name)), file).toEqual([]);
+    }
   });
 
   it("checks the session in Google's callback itself", () => {

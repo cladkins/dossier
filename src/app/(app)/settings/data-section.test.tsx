@@ -89,7 +89,7 @@ describe("Import (E10-6)", () => {
     const user = userEvent.setup();
     const fetch = vi.fn(async (url: string) =>
       url.endsWith("?preview=1")
-        ? Response.json({ incoming: summary, current: { ...summary, applications: 10, themes: 0 }, exportedAt: "2026-09-27T10:00:00Z" })
+        ? Response.json({ incoming: summary, current: { ...summary, applications: 10, themes: 0 }, exportedAt: "2026-09-27T10:00:00Z", pagesLive: 1 })
         : Response.json({ incoming: summary, backup: "dossier-backup-before-import-2026-09-28-120000.json" }),
     );
     vi.stubGlobal("fetch", fetch);
@@ -100,7 +100,7 @@ describe("Import (E10-6)", () => {
 
       const dialog = await screen.findByRole("alertdialog", { name: "Replace everything with this export?" });
       expect(dialog).toHaveTextContent(
-        "The file, exported 27 September 2026, has 8 applications, 3 roles, 12 skills and 1 custom theme. It replaces your profile, settings and 10 applications, 3 roles and 12 skills. Your current data is backed up first.",
+        "The file, exported 27 September 2026, has 8 applications, 3 roles, 12 skills and 1 custom theme. It replaces your profile, settings and 10 applications, 3 roles and 12 skills. Your current data is backed up first. Your public page goes offline until you publish again.",
       );
       await user.click(screen.getByRole("button", { name: "Import and replace" }));
       expect(fetch).toHaveBeenLastCalledWith("/api/import", expect.objectContaining({ method: "POST", body: file }));

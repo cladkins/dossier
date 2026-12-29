@@ -142,6 +142,11 @@ const answers: Record<string, (messages: Message[]) => unknown> = {
     signOff: "Warm regards,",
   }),
 
+  // Answer a form (public issue 153): one answer, with something left to fill in.
+  form_answers: () => ({
+    answers: [{ question: "Why do you want to work here?", answer: "I design calm tools for people who move money.\n\nI can start after [your notice period]." }],
+    reply: "Fill in your notice period: your profile doesn't say it.",
+  }),
   refinement: (messages) => {
     const request = messages.at(-1)!.content;
     if (/kubernetes/i.test(request)) {
@@ -167,13 +172,12 @@ const answers: Record<string, (messages: Message[]) => unknown> = {
       email: "robin@example.com",
       phone: null,
       dob: null,
-      website: null,
       address: null,
       city: "Utrecht",
       country: null,
-      linkedin: null,
       summary: null,
     },
+    links: [],
     skills: ["Figma", "Service design"],
     languages: [{ name: "Dutch", level: "NATIVE" }],
     experience: [
@@ -234,9 +238,19 @@ const answers: Record<string, (messages: Message[]) => unknown> = {
 
   message: (messages) => {
     const system = messages[0]?.content ?? "";
-    return /follow-up/.test(system)
+    // Which message it is, as the prompt's format says it; its guidance names every kind (E39-1).
+    return /What to write: A follow-up/.test(system)
       ? { subject: "Following up on my application", body: "Hi,\n\nI wanted to follow up on my application.\n\nBest,\nJane Doe" }
       : { subject: "Re: Your offer", body: "Hi,\n\nThank you for the offer. I'm happy to accept.\n\nBest,\nJane Doe" };
+  },
+
+  // A copy of a profile in another language (public #148): the same parts, by id, with the
+  // headline and each role's title marked with the language, so a spec can tell them from the original's.
+  translated_profile: (messages) => {
+    const content = messages.at(-1)?.content ?? "";
+    const language = /^Translate this into (.+):/.exec(content)?.[1] ?? "another language";
+    const parts = JSON.parse(content.slice(content.indexOf("\n") + 1)) as { headline: string; experience: { role: string }[] };
+    return { ...parts, headline: `${parts.headline} (${language})`, experience: parts.experience.map((role) => ({ ...role, role: `${role.role} (${language})` })) };
   },
 
   new_text: (messages) => {
@@ -263,7 +277,7 @@ createServer((request, response) => {
   request.on("end", () => {
     const body = JSON.parse(raw) as Request;
     // The dashboard's daily note (E28-6): a line of text, and not kept as the last thing asked, so a spec reading /last sees its own prompt.
-    if (body.messages.some((message) => message.content.includes("You write one short, warm note"))) {
+    if (body.messages.some((message) => message.content.includes("You write one short note for someone in the middle of a job search"))) {
       return send(200, {
         id: "fake",
         object: "chat.completion",
@@ -271,6 +285,17 @@ createServer((request, response) => {
         model: "fake-model",
         choices: [{ index: 0, message: { role: "assistant", content: "Keep going, one kind step at a time." }, finish_reason: "stop" }],
         usage: { prompt_tokens: 120, completion_tokens: 20, total_tokens: 140 },
+      });
+    }
+    // "Test connection" in Settings (SET-2, E37-6): the one word it asks for, and not kept as the last thing asked.
+    if (body.messages.some((message) => message.content.includes("You are a connection check."))) {
+      return send(200, {
+        id: "fake",
+        object: "chat.completion",
+        created: Math.floor(Date.now() / 1000),
+        model: "fake-model",
+        choices: [{ index: 0, message: { role: "assistant", content: "OK" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 20, completion_tokens: 1, total_tokens: 21 },
       });
     }
     last = body.messages;

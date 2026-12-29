@@ -14,10 +14,12 @@ All fonts are licensed under the SIL Open Font License 1.1; each folder has its 
 | `libre-caslon-text` | Libre Caslon Text | 400, 500, 600, 700 | `ofl/librecaslontext/LibreCaslonText[wght].ttf` |
 | `playfair-display` | Playfair Display | 400, 500, 600, 700 | `ofl/playfairdisplay/PlayfairDisplay[wght].ttf` |
 | `fraunces` | Fraunces | 400, 500, 600, 700 | `ofl/fraunces/Fraunces[SOFT,WONK,opsz,wght].ttf` |
-| `inter` | Inter | 400, 500, 600, 700 | `ofl/inter/Inter[opsz,wght].ttf` |
+| `inter` | Inter | 400, 500, 600, 700, 800 | `ofl/inter/Inter[opsz,wght].ttf` |
 | `manrope` | Manrope | 400, 500, 600, 700 | `ofl/manrope/Manrope[wght].ttf` |
 | `work-sans` | Work Sans | 400, 500, 600, 700 | `ofl/worksans/WorkSans[wght].ttf` |
 | `space-grotesk` | Space Grotesk | 400, 500, 600, 700 | `ofl/spacegrotesk/SpaceGrotesk[wght].ttf` |
+| `jost` | Jost | 400, 500, 600, 700, 800 | `ofl/jost/Jost[wght].ttf` |
+| `archivo` | Archivo, at its widest (width 125) | 400, 500, 600, 700, 800 | `ofl/archivo/Archivo[wdth,wght].ttf` |
 | `jetbrains-mono` | JetBrains Mono | 400, 500, 600, 700 | `ofl/jetbrainsmono/JetBrainsMono[wght].ttf` |
 | `ibm-plex-sans-arabic` | IBM Plex Sans Arabic | 400, 500, 600 | `ofl/ibmplexsansarabic/IBMPlexSansArabic-{Regular,Medium,SemiBold}.ttf` |
 | `ibm-plex-sans-devanagari` | IBM Plex Sans Devanagari | 400, 500, 600 | `ofl/ibmplexsansdevanagari/IBMPlexSansDevanagari-{Regular,Medium,SemiBold}.ttf` |
@@ -26,9 +28,15 @@ All fonts are licensed under the SIL Open Font License 1.1; each folder has its 
 | `noto-sans-sc` | Noto Sans SC | 400, 600, GB 2312 subset | `ofl/notosanssc/NotoSansSC[wght].ttf` |
 | `caveat` | Caveat | 500, Latin subset | `ofl/caveat/Caveat[wght].ttf` |
 
-The first five were downloaded on 27 September 2026, the script fonts on 28 September 2026, the theme fonts from Source Serif 4 to JetBrains Mono on 3 October 2026, IBM Plex Mono SemiBold on 4 November 2026, and Caveat on 18 November 2026. They keep every script the originals cover (the OFL allows this without renaming fonts with a Reserved Font Name such as Plex). The exceptions are Noto Sans SC, below, and Caveat.
+The first five were downloaded on 27 September 2026, the script fonts on 28 September 2026, the theme fonts from Source Serif 4 to JetBrains Mono on 3 October 2026, IBM Plex Mono SemiBold on 4 November 2026, Caveat on 18 November 2026, and Inter's 800, Jost and Archivo on 13 December 2026. They keep every script the originals cover (the OFL allows this without renaming fonts with a Reserved Font Name such as Plex). The exceptions are Noto Sans SC, below, and Caveat.
 
-Caveat is only for the dashboard's daily note, never a document (it replaced Kalam in 1.15, #523). It's the variable font pinned at weight 500, then its Cyrillic left out: the file keeps Basic Latin, Latin-1, Latin Extended-A and general punctuation (54 KB instead of 404 KB), made with `fontTools.subset --unicodes="U+0000-017F,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215" --layout-features='*' --flavor=woff2`.
+Caveat is for the dashboard's daily note (it replaced Kalam in 1.15, #523) and, since 1.16, for the headline of a resume theme that sets it in handwriting (E35-4). A headline in a script it doesn't cover falls back to the theme's body font. It's the variable font pinned at weight 500, then its Cyrillic left out: the file keeps Basic Latin, Latin-1, Latin Extended-A and general punctuation (54 KB instead of 404 KB), made with `fontTools.subset --unicodes="U+0000-017F,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2190-2193,U+2212,U+2215" --layout-features='*' --flavor=woff2`.
+
+## A heavier weight for large names
+
+A theme's large name (E35) is set at weight 800. Inter, Jost and Archivo have a real 800 face. In the other families the name falls back to their heaviest face, 600 or 700, which Chromium uses as it is: it only emboldens a face lighter than 600, so nothing ends up as Type 3. To give another family a large name of its own weight, add its 800 instance here.
+
+Archivo is shipped at one width only, its widest (the `wdth` axis at 125), as the theme font "Archivo Wide": pin `wdth` to 125 instead of its default in the script below.
 
 ## Static faces, not variable fonts
 
@@ -96,3 +104,35 @@ EOF'
 ```
 
 Subset first and instance second: the other order fails in fontTools.
+
+## Word export faces
+
+`word/` contains the TrueType counterparts embedded in editable Word exports.
+`scripts/word-fonts.py` decompresses the **current static WOFF2 faces above**;
+it does not fetch fonts, restore variable sources or change optical size, width,
+softness or any other axis. Text and heading roles therefore use the same
+default-axis face, just as in the browser. Newsreader keeps its real italic
+faces. Every available document weight is included, including Plex Mono 600,
+Japanese/Korean 400–600 and Chinese 400/600; unavailable weights use the nearest
+face. Only the faces a document actually uses are embedded, not this whole set.
+
+Word selects each weight through a separate family name. The derived names
+avoid the OFL Reserved Font Names (Plex, Lora, Playfair Display and Source);
+copyright and licence records stay in each font. The original `OFL.txt` files
+in the source folders apply to these derived faces too. `word/manifest.json`
+records the source paths, source and output SHA-256 hashes, and editable
+embedding permissions. The committed output has 88 faces, about 33 MiB
+uncompressed; CJK exports can be several MiB because they embed full script
+faces. There is no fixed 1 MiB font guarantee.
+
+Regenerate, or verify the manifest **and exact generated bytes**, in a container:
+
+```bash
+docker run --rm -v "$PWD":/app -w /app python:3.13-slim sh -c \
+  'pip install -q fonttools==4.60.1 brotli==1.1.0 && python scripts/word-fonts.py'
+# To verify instead, append --check to the Python command.
+```
+
+Font timestamps are retained from the sources for reproducible output. Rebuild
+after changing any browser face. Next's standalone tracing includes `word/`;
+desktop packaging preserves and verifies it under `server/src/fonts/word/`.

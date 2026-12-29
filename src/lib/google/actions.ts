@@ -7,7 +7,9 @@ import { Prisma } from "@/generated/prisma/client";
 import { ApplicationStatus } from "@/generated/prisma/enums";
 import { action, ActionError } from "@/lib/action";
 import { isAiConfigured } from "@/lib/ai/config";
+import { CHECK_INBOX_KEY, checkInboxJob } from "@/lib/jobs/check-inbox";
 import { draftReplyJob, replyJobKey } from "@/lib/jobs/draft-reply";
+import { readEmailJob, readEmailJobKey } from "@/lib/jobs/read-email";
 import { findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
 import { applySecretChange, GOOGLE_CLIENT_SECRET } from "@/lib/secrets";
@@ -22,7 +24,6 @@ import { worthSuggesting } from "./matching";
 import { loadGoogleClientConfig } from "./oauth";
 import { sendApplicationEmail, sendApplicationMessage, sendReply } from "./send";
 import { formatSlot } from "./slots";
-import { checkInboxNow, readReply } from "./sync";
 
 // Gmail and Calendar from the app (E15). Google's failures reach the user as
 // their own message; every send is a separate, confirmed request.
@@ -120,16 +121,10 @@ export const disconnectGoogleAccount = action(z.object({}), async (_, { toast })
   return null;
 });
 
-/** "Check now" in the inbox and Settings. */
-export const checkInbox = action(z.object({}), async (_, { toast }) => {
-  const result = await google(checkInboxNow);
-  refreshEverything();
-  if (!result) toast("Already checking. It'll be done in a moment.");
-  else {
-    const news = result.kept === 0 ? "Nothing new about your applications." : `${result.kept} new ${result.kept === 1 ? "email" : "emails"} about your applications.`;
-    toast(result.unread ? `${news} ${result.unread} couldn't be read from Gmail; the next check tries again.` : news);
-  }
-  return result;
+/** "Check now" in the inbox and Settings: starts a check in the background, or finds the one under way. Returns the job to follow. */
+export const startInboxCheck = action(z.object({}), async () => {
+  const [running] = await findUnfinishedJobs(CHECK_INBOX_KEY);
+  return running?.id ?? startJob(checkInboxJob, {}, { key: CHECK_INBOX_KEY });
 });
 
 /** "Send with Gmail" on the Email tab, after the confirmation. */
@@ -228,12 +223,17 @@ export const dismissEmail = action(z.object({ emailId: z.string().min(1) }), asy
   return null;
 });
 
-/** "Read again": the AI reads a mail it couldn't before. */
-export const rereadEmail = action(z.object({ emailId: z.string().min(1) }), async ({ emailId }) => {
+/**
+ * "Read it now": the AI reads a mail it couldn't before, in the background. Returns the job to follow; one already
+ * reading it is followed instead of starting another.
+ */
+export const startReadingEmail = action(z.object({ emailId: z.string().min(1) }), async ({ emailId }) => {
+  const email = await prisma.emailMessage.findUnique({ where: { id: emailId }, select: { applicationId: true } });
+  if (!email) throw new ActionError("That email is no longer in Dossier.");
   if (!(await isAiConfigured())) throw new ActionError("That needs an AI provider. Choose one in Settings → AI provider.");
-  await readReply(emailId);
-  refreshEverything();
-  return null;
+  const [running] = await findUnfinishedJobs(readEmailJobKey(emailId));
+  // Linked to its application, so deleting that deletes the job too.
+  return running?.id ?? startJob(readEmailJob, { emailId }, { key: readEmailJobKey(emailId), applicationId: email.applicationId ?? undefined });
 });
 
 /** Takes up a reply's suggested status (or turns it down), through the status module. */

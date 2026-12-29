@@ -15,6 +15,9 @@ import { timedFetch } from "./timed-fetch";
  */
 const CONTEXT_TOKENS = 16_384;
 
+/** Room for a model that thinks though it's told not to, as gpt-oss does; it fits the context beside most prompts. */
+const THINKING_TOKENS = 4096;
+
 /** A local model served by Ollama, through its own API (`/api/chat`). */
 export class OllamaProvider extends BaseProvider {
   readonly kind = "LOCAL" as const;
@@ -38,6 +41,14 @@ export class OllamaProvider extends BaseProvider {
   }
 
   protected async chat(call: ChatCall): Promise<ChatAnswer> {
+    const answer = await this.send(call, call.maxTokens);
+    // Nothing came back and the room ran out: the model's thinking used it. Once more, with room for both, or a
+    // connection test, which allows a word or two, would call a working model broken.
+    if (!answer.cutOff || answer.text.trim() !== "") return answer;
+    return this.send(call, call.maxTokens + THINKING_TOKENS);
+  }
+
+  private async send(call: ChatCall, maxTokens: number): Promise<ChatAnswer> {
     const response = await this.client(call.signal).chat({
       model: call.model,
       // Ollama's docs advise the schema in the prompt as well as in `format`, to ground the answer.
@@ -48,7 +59,7 @@ export class OllamaProvider extends BaseProvider {
       // think take `false` too (`true` they refuse).
       think: false,
       format: call.json ? z.toJSONSchema(call.json.schema) : undefined,
-      options: { temperature: call.temperature, num_predict: call.maxTokens, num_ctx: CONTEXT_TOKENS },
+      options: { temperature: call.temperature, num_predict: maxTokens, num_ctx: CONTEXT_TOKENS },
     });
     // A prompt Ollama still has in its cache may come back without a count.
     call.used({ input: response.prompt_eval_count ?? null, output: response.eval_count ?? null });

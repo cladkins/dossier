@@ -63,6 +63,30 @@ describe("SidebarProfiles (E27-5)", () => {
     expect(screen.getByRole("link", { name: /Product design/ })).toHaveAttribute("aria-current", "page");
   });
 
+  it("has each profile's public page, marked while it's live (1.17)", async () => {
+    const [design, service] = nav().profiles;
+    pathname = "/public-page";
+    render(<SidebarProfiles {...nav({ profiles: [{ ...design, page: "live" }, { ...service, page: "changed" }] })} />);
+    const pages = screen.getByRole("list", { name: "Product design's pages" });
+    const link = within(pages).getByRole("link", { name: /^Public page\s*Live$/ });
+    expect(link).toHaveAttribute("href", "/public-page?profile=p1");
+    expect(link).toHaveAttribute("aria-current", "page");
+    // The other profile's pages aren't showing, so its row says it.
+    const profiles = screen.getByRole("list", { name: "Your profiles" });
+    expect(within(profiles).getByRole("img", { name: "This profile's public page is live, with changes to publish" })).toBeInTheDocument();
+    expect(within(profiles).queryByRole("img", { name: "This profile's public page is live" })).not.toBeInTheDocument();
+    // Folded, so does the open one's.
+    await userEvent.click(screen.getByRole("button", { name: "Hide Product design's pages" }));
+    expect(within(profiles).getByRole("img", { name: "This profile's public page is live" })).toBeInTheDocument();
+  });
+
+  it("has no mark on a page that isn't live, and no page at all in the desktop app (1.17)", () => {
+    const { rerender } = render(<SidebarProfiles {...nav()} />);
+    expect(screen.getByRole("link", { name: "Public page" })).toBeInTheDocument();
+    rerender(<SidebarProfiles {...nav({ publicPages: false })} />);
+    expect(screen.queryByRole("link", { name: /Public page/ })).not.toBeInTheDocument();
+  });
+
   it("doesn't mark a single profile as the default", () => {
     render(<SidebarProfiles {...nav({ profiles: [{ id: "p1", name: "Product design", strength: 92 }] })} />);
     expect(screen.getByRole("link", { name: /Product design/ })).not.toHaveTextContent("Default");

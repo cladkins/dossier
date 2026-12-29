@@ -6,6 +6,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildExport } from "@/lib/data-export";
 import { importExport, parseExport } from "@/lib/data-import";
+import { addPageLink, openPage, publishPage } from "@/lib/public-page/data";
 import { createTestClient, resetDatabase, TEST_PROFILE_ID } from "@/test/db";
 
 import { seedBuiltIns } from "../../../../prisma/seed/built-ins";
@@ -19,6 +20,8 @@ vi.mock("@/lib/prisma", async () => {
   db.client = createTestClient();
   return { prisma: db.client };
 });
+// One person's database: whose is whose is tested in src/lib/tenants.test.ts.
+vi.mock("@/lib/tenants", () => ({ listTenants: async () => ["default"] }));
 vi.mock("@/lib/auth/session", () => ({
   getSession: async () => ({ tenant: "default" }),
 }));
@@ -73,11 +76,19 @@ describe("deleteEverything (E10-8)", () => {
     // A posting pasted for Claude chat, and the connector, which goes off (#221).
     await prisma().claudePaste.create({ data: { text: "A posting", expiresAt: new Date(Date.now() + 60_000) } });
     await prisma().setting.create({ data: { key: "connectorEnabledAt", value: "2026-10-23T09:00:00.000Z" } });
+    // And its personal tokens (E38-5).
+    await prisma().personalToken.create({ data: { name: "Script", hash: "a".repeat(64), passwordFingerprint: "fingerprint" } });
     // And the tokens AI requests used (#290).
     await prisma().aiUsage.create({ data: { task: "extract-posting", provider: "ANTHROPIC", model: "claude-sonnet-5", inputTokens: 900, outputTokens: 300 } });
     // And the sections the user made (#298).
     await prisma().customSection.create({ data: { profileId: TEST_PROFILE_ID, title: "Awards", items: { create: { title: "Best Paper" } } } });
+    // And a public page with its private links, which is offline from then on (1.17).
+    await publishPage(TEST_PROFILE_ID, now);
+    const { slug, token } = await addPageLink(TEST_PROFILE_ID, "Northwind", null);
+    expect(await openPage(slug, token)).not.toBeNull();
     await expect(deleteEverything({ confirm: "DELETE" })).rejects.toThrow("NEXT_REDIRECT");
+    expect(await openPage(slug, token)).toBeNull();
+    expect([await prisma().publicPage.count(), await prisma().publicLink.count()]).toEqual([0, 0]);
     expect(redirected.to).toBe("/");
     const counts = await Promise.all([
       prisma().posting.count(),
@@ -87,6 +98,7 @@ describe("deleteEverything (E10-8)", () => {
       prisma().startup.count(),
       prisma().startupBlock.count(),
       prisma().claudePaste.count(),
+      prisma().personalToken.count(),
       prisma().application.count(),
       prisma().document.count(),
       prisma().skill.count(),
@@ -102,10 +114,10 @@ describe("deleteEverything (E10-8)", () => {
       prisma().aiUsage.count(),
       prisma().theme.count({ where: { builtIn: false } }),
     ]);
-    expect(counts).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(counts).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(await prisma().agentSearch.count()).toBe(0);
     expect(await prisma().agentCandidateSearch.count()).toBe(0);
-    expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(12);
+    expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(16);
     expect(await readdir(dataDir.path)).toEqual([]);
   });
 

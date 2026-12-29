@@ -15,6 +15,8 @@ import "./write-message";
 import "./zip-pdfs";
 import "./import-profile";
 import "./draft-reply";
+import "./read-email";
+import "./check-inbox";
 import "@/lib/agent/jobs";
 import "@/lib/agent/draft";
 import "./score-posting";

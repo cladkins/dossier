@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // playwright-core reads some of its own files by computed paths, which the
   // tracing can't follow (browsers.json for one), so all of it goes along.
-  outputFileTracingIncludes: { "/**": ["./node_modules/playwright-core/**/*"] },
+  outputFileTracingIncludes: { "/**": ["./node_modules/playwright-core/**/*", "./src/fonts/word/**/*"] },
   logging: {
     // In development, Next.js logs every Server Action call with its
     // arguments, which would print the sign-in password (AUTH-1), API keys
@@ -48,6 +48,8 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
         ],
       },
+      // The public page's screen shows its preview in a frame (src/lib/csp.ts says the same to browsers that read it there).
+      { source: "/page-preview/:path*", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
       // Browsers ignore COOP over plain HTTP (except on localhost) and say so
       // in the console, so it's only sent behind HTTPS.
       {

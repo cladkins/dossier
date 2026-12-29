@@ -45,13 +45,15 @@ export function demoProfile(): ProfileData {
       email: basics.email,
       phone: basics.phone,
       dob: basics.dob,
-      website: basics.website,
       address: basics.address,
       city: basics.city,
       country: basics.country,
-      linkedin: basics.linkedin,
       summary: basics.summary,
       showAge,
+      links: [
+        { label: "Website", url: basics.website },
+        { label: "LinkedIn", url: basics.linkedin },
+      ],
     },
     skills: skills.map((name) => ({ id: skillId(name), name, group: "" })),
     languages: languages.map(({ name, level }, index) => ({
@@ -165,6 +167,9 @@ export function demoResumeUnits(
     },
   ];
 }
+
+/** The date on the prototype's Ledgerly cover letter. */
+export const demoLetterDate = new Date(Date.UTC(2026, 8, 27));
 
 /** The prototype's cover letter for Ledgerly, one unit per paragraph. */
 export function demoLetterUnits(): Unit[] {

@@ -19,10 +19,10 @@ import {
   linkEmail,
   loadFreeSlots,
   markHandled,
-  rereadEmail,
   saveReplyDraft,
   sendReplyEmail,
   startDraftingReply,
+  startReadingEmail,
 } from "@/lib/google/actions";
 import type { EmailView } from "@/lib/google/inbox-data";
 import type { DraftReplyResult } from "@/lib/jobs/draft-reply";
@@ -165,8 +165,22 @@ function Reading({ email, aiReady, timeZone }: { email: EmailView; aiReady: bool
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const run = (work: () => Promise<void>) => startTransition(work);
+  // The read runs as a job, so the app stays usable while the AI reads (public issue 191): an Action awaiting it
+  // held every other Transition, page changes included. A reload follows the job it finds.
+  const [readingJob, setReadingJob] = useState(email.readingJob);
+  useJob(readingJob, 0, (update) => {
+    if (update.status === "FAILED") {
+      setReadingJob(null);
+      toast(update.error ?? "That didn't work. Try again.");
+    } else if (update.status === "DONE") {
+      setReadingJob(null);
+      // "Reading…" until what it read is on the page.
+      startTransition(() => router.refresh());
+    }
+  });
 
   if (!email.read) {
+    const reading = pending || readingJob !== null;
     return (
       <Panel title="Not read yet">
         <p className="text-meta text-muted">{aiReady ? "The AI hasn't read this one yet." : "With an AI provider, I'd read this and draft an answer."}</p>
@@ -175,14 +189,16 @@ function Reading({ email, aiReady, timeZone }: { email: EmailView; aiReady: bool
             variant="secondary"
             size="sm"
             className="self-start"
-            disabled={pending}
+            disabled={reading}
             onClick={() =>
               run(async () => {
-                if (toastResult(await rereadEmail({ emailId: email.id })).ok) router.refresh();
+                const result = await startReadingEmail({ emailId: email.id });
+                if (!result.ok) return toast(result.error);
+                setReadingJob(result.data);
               })
             }
           >
-            {pending ? "Reading…" : "Read it now"}
+            {reading ? "Reading…" : "Read it now"}
           </Button>
         )}
       </Panel>

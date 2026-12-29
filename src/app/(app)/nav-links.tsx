@@ -45,7 +45,7 @@ export function NavLinks({
   return (
     <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
       {NAV.map(({ label, items, profiles: profileGroup }, index) =>
-        // Each profile by name (E27-5); the rail keeps the two icons.
+        // Each profile by name (E27-5); the rail keeps the icons.
         profileGroup && profiles && !collapsed ? (
           <div key={label} className="flex flex-col gap-0.5">
             <SidebarProfiles {...profiles} />
@@ -65,7 +65,8 @@ export function NavLinks({
             ) : (
               <div className="px-2.5 pt-3.5 pb-1 text-xs font-medium text-muted">{label}</div>
             ))}
-          {items.map((item) =>
+          {/* The desktop app has no public pages: nobody else can reach it. */}
+          {items.filter((item) => item.href !== "/public-page" || profiles?.publicPages !== false).map((item) =>
             item.href === "/applications" && applications ? (
               <ApplicationsItem key={item.href} item={item} applications={applications} />
             ) : (

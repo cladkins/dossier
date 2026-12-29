@@ -29,6 +29,7 @@ export type DocumentSettings = {
   customLanguages: string[];
   fileNamePattern: string;
   includeRefs: boolean;
+  entrySkills: boolean;
   documentsToWrite: DocumentsToWrite;
 };
 
@@ -178,7 +179,8 @@ export function DocumentsSection({
         <div className="flex flex-col gap-2.5 sm:col-span-2">
           <Input
             ref={pattern}
-            label="PDF file name"
+            label="Document file name"
+            hint="The format you download, PDF or Word, adds the extension."
             inputClassName="font-mono text-[13.5px]"
             spellCheck={false}
             value={settings.fileNamePattern}
@@ -216,6 +218,13 @@ export function DocumentsSection({
           description="Add your references to resumes when a posting asks for them. Otherwise they're left out."
           checked={settings.includeRefs}
           onCheckedChange={(includeRefs) => change({ includeRefs })}
+        />
+        <Toggle
+          className="border-t border-line-card py-4"
+          label="Show each entry's skills"
+          description="The “Skills · …” line under a role or a project, with the skills you linked to it. A resume can differ: its Sections say so. Resumes you've sent stay as they were."
+          checked={settings.entrySkills}
+          onCheckedChange={(entrySkills) => change({ entrySkills })}
         />
       </Card>
     </>

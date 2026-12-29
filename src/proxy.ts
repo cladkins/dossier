@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { AUTHENTIK_HEADERS, proxyUser, type ProxyUser } from "@/lib/auth/proxy-user";
-import { contentSecurityPolicy, createNonce } from "@/lib/csp";
+import { contentSecurityPolicy, createNonce, publicPagePolicy } from "@/lib/csp";
 import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { messages } from "@/lib/messages";
@@ -11,6 +11,11 @@ import { ensureTenant } from "@/lib/tenants";
 
 /** The Claude connector's endpoint, its sign-in and the metadata that points to them. */
 const CONNECTOR_PATHS = /^\/(?:api\/(?:mcp|oauth)(?:\/|$)|\.well-known\/oauth-(?:authorization-server|protected-resource)(?:\/|$))/;
+
+/** A public page (1.17) and its photo: open to anyone, and reading is all there is to do. */
+const PUBLIC_PAGE = /^\/p\/./;
+/** Its preview, for the signed-in user, framed by the page's own screen. */
+const PAGE_PREVIEW = /^\/page-preview\/./;
 
 /**
  * Works out who a request is for, from the headers Authentik's proxy adds
@@ -24,6 +29,9 @@ const CONNECTOR_PATHS = /^\/(?:api\/(?:mcp|oauth)(?:\/|$)|\.well-known\/oauth-(?
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   if (pathname === "/login") return pass(request, null);
+  // A profile's public page: its route opens only what was published, and only to those it was published for.
+  // Without a tenant, even for someone signed in: the page finds whose it is by its address.
+  if (PUBLIC_PAGE.test(pathname) && (request.method === "GET" || request.method === "HEAD")) return pass(request, null);
   // The Claude connector (#221) brings its own credentials, an OAuth token
   // that names the person it's for; its routes check it and run as them
   // (src/lib/connector/oauth.ts). They answer 404 while it's off.
@@ -87,7 +95,9 @@ function pass(request: NextRequest, user: ProxyUser | null): NextResponse {
   if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.next({ request: { headers } });
   // Behind a reverse proxy that ends TLS, only the forwarded header knows.
   const protocol = request.headers.get("x-forwarded-proto")?.split(",")[0].trim() ?? request.nextUrl.protocol.replace(/:$/, "");
-  const policy = contentSecurityPolicy(createNonce(), { dev: process.env.NODE_ENV === "development", https: protocol === "https" });
+  const preview = PAGE_PREVIEW.test(request.nextUrl.pathname);
+  const policyOf = preview || PUBLIC_PAGE.test(request.nextUrl.pathname) ? publicPagePolicy : contentSecurityPolicy;
+  const policy = policyOf(createNonce(), { dev: process.env.NODE_ENV === "development", https: protocol === "https", framedByUs: preview });
   headers.set("content-security-policy", policy);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("content-security-policy", policy);

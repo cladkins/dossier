@@ -3,11 +3,18 @@
 import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { cn } from "@/lib/cn";
+import type { FormAnswer } from "@/lib/form-answers";
+
+import { FormAnswers } from "./form-answers";
+
 /** A message of an application's chat (E8-5), as the page has it. */
 export type ChatEntry = {
   id: string;
   role: "USER" | "AI";
   text: string;
+  /** Answers for an application form, to paste (public issue 153). */
+  answers?: FormAnswer[];
   /** The unit a message was about ("About: Summary"). */
   targetUnit: string | null;
   /** The opening "Here's what I tailored" message (E7-6), whose last paragraph is a footnote. */
@@ -113,8 +120,9 @@ export function LatestReply({
           {earlier}
         </div>
       ) : message ? (
-        <div className={`${card} relative flex max-h-56 w-full flex-col gap-2 overflow-auto py-3 pr-10 pl-4 text-[13.5px] leading-[1.55] text-pretty`}>
+        <div className={cn(card, "relative flex w-full flex-col gap-2 overflow-auto py-3 pr-10 pl-4 text-[13.5px] leading-[1.55] text-pretty", message.answers ? "max-h-[min(50vh,440px)]" : "max-h-56")}>
           <MessageText text={message.text} />
+          {message.answers && <FormAnswers answers={message.answers} />}
           {earlier && <div className="flex">{earlier}</div>}
           <button type="button" aria-label="Hide this answer" onClick={onHide} className="absolute top-2 right-2 grid size-7 place-items-center rounded-control text-muted hover:bg-hover hover:text-ink">
             <X size={14} aria-hidden="true" />

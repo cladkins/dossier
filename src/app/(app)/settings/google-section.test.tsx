@@ -2,17 +2,18 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { checkInbox, disconnectGoogleAccount, saveGoogleSettings } from "@/lib/google/actions";
+import { disconnectGoogleAccount, saveGoogleSettings, startInboxCheck } from "@/lib/google/actions";
 
 import { GoogleSection, type GoogleClientView, type GoogleSettings } from "./google-section";
 
 vi.mock("@/lib/google/actions", () => ({
   saveGoogleClient: vi.fn(async () => ({ ok: true, data: { id: "", idState: "none", secretState: "none" } })),
-  checkInbox: vi.fn(async () => ({ ok: true, data: null })),
+  startInboxCheck: vi.fn(async () => ({ ok: true, data: "check-1" })),
   disconnectGoogleAccount: vi.fn(async () => ({ ok: true, data: null })),
   saveGoogleSettings: vi.fn(async () => ({ ok: true, data: null })),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/hooks/use-job", () => ({ useJob: () => null }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 
 const settings: GoogleSettings = {
@@ -88,7 +89,7 @@ describe("GoogleSection (E15-1)", () => {
     expect(saveGoogleSettings).toHaveBeenLastCalledWith({ workTimeZone: "America/New_York" });
 
     await user.click(screen.getByRole("button", { name: "Check now" }));
-    expect(checkInbox).toHaveBeenCalled();
+    expect(startInboxCheck).toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Disconnect" }));
     await user.click(screen.getByRole("button", { name: "Disconnect" }));
     expect(disconnectGoogleAccount).toHaveBeenCalled();

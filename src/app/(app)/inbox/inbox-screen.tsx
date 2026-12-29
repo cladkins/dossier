@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { formatWhen, KIND_LABELS } from "@/components/email/conversation";
+import { useInboxCheck } from "@/components/email/use-inbox-check";
 import { PageHeader } from "@/components/page-header";
 import { toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { SelectControl } from "@/components/ui/select";
 import { StatusDot } from "@/components/ui/status-dot";
-import { checkInbox, dismissEmail, linkEmail } from "@/lib/google/actions";
+import { dismissEmail, linkEmail } from "@/lib/google/actions";
 import type { EmailView, Inbox } from "@/lib/google/inbox-data";
 
 const card = "flex flex-col rounded-panel border border-line-card bg-card px-7 pt-[22px] pb-3";
@@ -38,13 +39,7 @@ export function InboxScreen({
   /** For linking a mail by hand. */
   applications: { id: string; label: string }[];
 }) {
-  const router = useRouter();
-  const [checking, startChecking] = useTransition();
-  const check = () =>
-    startChecking(async () => {
-      toastResult(await checkInbox({}));
-      router.refresh();
-    });
+  const { checking, check } = useInboxCheck();
   const empty = inbox.waiting.length + inbox.unmatched.length + inbox.updates.length === 0;
 
   return (
