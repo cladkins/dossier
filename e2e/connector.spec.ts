@@ -142,7 +142,8 @@ test("connects a script with a personal token made in Settings, read-only, until
   await page.getByRole("button", { name: "Make a token" }).click();
   await expect(page.getByText("Copy the token for Morning script now. It isn't shown again.")).toBeVisible();
   const token = (await page.getByLabel("The new token").textContent())!.trim();
-  expect(token).toMatch(/^dossier_pat_[\w-]{43}$/);
+  // It names the person it belongs to (the owner is "default").
+  expect(token).toMatch(/^dossier_pat_default\.[\w-]{43}$/);
   await expect(tokens).toContainText("Morning scriptRead only · Expires");
   await expectAccessible(page);
   // Kept as a hash only.

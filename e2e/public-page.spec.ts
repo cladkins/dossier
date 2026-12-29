@@ -4,7 +4,7 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
 
 import { contrastRatio } from "../src/lib/themes";
 
-import { drawnColor, FIRST_PROFILE, portraitPng, resetData, sql } from "./support";
+import { APP_PORT, drawnColor, FIRST_PROFILE, portraitPng, resetData, SERVER_PORT, sql } from "./support";
 
 // A profile's public page (1.17): what's chosen on its screen is what a
 // visitor who isn't signed in gets, and nothing else is.
@@ -67,6 +67,8 @@ test("shows a visitor what was chosen when it was published, and nothing else", 
   await seen.waitForLoadState("networkidle");
   expect(others).toEqual([]);
   expect(await seen.context().cookies()).toEqual([]);
+  // The same without Authentik in front, which signs every request in here.
+  expect((await seen.request.get(url.replace(`:${APP_PORT}`, `:${SERVER_PORT}`))).status()).toBe(200);
   // Somebody's own page, not Dossier's: its tab has another icon.
   expect(html).toMatch(/<link rel="icon" href="\/p\/icon[^"]*\.svg/);
   expect(html).not.toContain('href="/icon.svg');
@@ -93,7 +95,7 @@ test("shows a visitor what was chosen when it was published, and nothing else", 
   await expect(seen).toHaveTitle("Not available");
   expect((await seen.request.get(photo)).status()).toBe(404);
   // The rest of Dossier was never open to them.
-  await seen.goto("/public-page");
+  await seen.goto(`http://localhost:${SERVER_PORT}/public-page`);
   await expect(seen).toHaveURL(/\/login/);
 });
 
